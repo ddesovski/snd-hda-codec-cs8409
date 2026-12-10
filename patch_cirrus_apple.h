@@ -7,11 +7,6 @@
 #include <linux/version.h>
 #include <linux/input-event-codes.h>
 
-//#include "hda_generic.h"
-
-//#include "patch_cs8409.h"
-
-
 
 // define some explicit debugging print functions
 // under flag control so can be easily turned off
@@ -77,7 +72,7 @@ enum {
 
 /*
 
-        it appears from the cs42l42 definitions in patch_cs8409.h that 
+        it appears from the cs42l42 definitions in patch_cs8409.h that
         each nid is associated with a specific Audio Serial Port
 
         nids as used in Apple
@@ -146,7 +141,6 @@ enum {
 
 // this is a list of i2c commands for init
 static const struct cs8409_i2c_param cs42l83_init_reg_seq[] = {
-	//{ 0x0000, 0x00 },
 };
 
 struct sub_codec cs8409_cs42l83_codec = {
@@ -406,7 +400,6 @@ const struct hda_pcm_stream cs42l83_apple_pcm_analog_capture = {
  */
 
 
-
 /*
  */
 
@@ -532,9 +525,6 @@ struct cs8409_apple_spec {
 	int headset_presetup_done;
 
 
-	int use_data;
-
-
 	// this is new item for dealing with headset plugins
 	// so can distinguish which phase we are in if have multiple interrupts
 	// now primarily used to indicate if booted with headset plugged in
@@ -620,7 +610,6 @@ static void debug_show_configs(struct hda_codec *codec,
 			       struct auto_pin_cfg *cfg)
 {
 	struct hda_gen_spec *spec = codec->spec;
-	static const char * const lo_type[3] = { "LO", "SP", "HP" };
 	int i;
 
         debug_badness("debug_show_configs start\n");
@@ -669,7 +658,6 @@ static void debug_show_configs(struct hda_codec *codec,
 }
 
 // attempt at an explicit setup ie not generic
-//#include "patch_cirrus_explicit.h"
 
 
 static bool cs_8409_apple_lock(struct cs8409_apple_spec *spec)
@@ -689,7 +677,7 @@ static void cs_8409_apple_unlock(struct cs8409_apple_spec *spec, bool locked)
 	mutex_unlock(&spec->apple_mutex);
 }
 
-static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, struct hda_codec *codec, 
+static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, struct hda_codec *codec,
                                unsigned int stream_tag, unsigned int format, struct snd_pcm_substream *substream,
                                int action);
 
@@ -747,7 +735,6 @@ static int cs_8409_playback_pcm_prepare(struct hda_pcm_stream *hinfo,
         err = 0;
 
 	// we cant call directly as call_pcm_playback_hook is local to hda_generic.c
-        //if (!err)
         //        call_pcm_playback_hook(hinfo, codec, substream,
         //                               HDA_GEN_PCM_ACT_PREPARE);
 	// but its a trivial function - at least for the moment!!
@@ -761,7 +748,7 @@ static int cs_8409_playback_pcm_prepare(struct hda_pcm_stream *hinfo,
 }
 
 
-static void cs_8409_pcm_capture_pre_prepare_hook(struct hda_pcm_stream *hinfo, struct hda_codec *codec, 
+static void cs_8409_pcm_capture_pre_prepare_hook(struct hda_pcm_stream *hinfo, struct hda_codec *codec,
                                unsigned int stream_tag, unsigned int format, struct snd_pcm_substream *substream,
                                int action);
 
@@ -860,108 +847,13 @@ static int cs_8409_capture_pcm_prepare(struct hda_pcm_stream *hinfo,
 
 
 // another copied routine as this is local to hda_jack.c
-static struct hda_jack_tbl *
-cs8409_any_jack_tbl_get_from_nid(struct hda_codec *codec, hda_nid_t nid)
-{
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
-        struct hda_jack_tbl *jack;
-
-        if (!nid)
-                return NULL;
-        for (jack = codec->jacktbl; jack; jack = jack->next)
-                if (jack->nid == nid)
-                        return jack;
-        return NULL;
-#else
-        struct hda_jack_tbl *jack = codec->jacktbl.list;
-        int i;
-
-        if (!nid || !jack)
-                return NULL;
-        for (i = 0; i < codec->jacktbl.used; i++, jack++)
-                if (jack->nid == nid)
-                        return jack;
-        return NULL;
-#endif
-}
 
 // another copied routine as this is local to hda_jack.c
-static struct hda_jack_tbl *
-cs_8409_hda_jack_tbl_new(struct hda_codec *codec, hda_nid_t nid, int dev_id)
-{
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
-        struct hda_jack_tbl *jack = snd_hda_jack_tbl_get_mst(codec, nid, dev_id);
-#else
-        struct hda_jack_tbl *jack = snd_hda_jack_tbl_get(codec, nid);
-#endif
-        struct hda_jack_tbl *existing_nid_jack = cs8409_any_jack_tbl_get_from_nid(codec, nid);
-
-        WARN_ON(dev_id != 0 && !codec->dp_mst);
-
-        if (jack)
-                return jack;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
-        jack = kzalloc(sizeof(*jack), GFP_KERNEL);
-        if (!jack)
-                return NULL;
-        if (!codec->jacktbl)
-                codec->jacktbl = jack;
-        else
-                codec->jacktbl_last->next = jack;
-        codec->jacktbl_last = jack;
-        codec->jacktbl_used++;
-#else
-        jack = snd_array_new(&codec->jacktbl);
-        if (!jack)
-                return NULL;
-#endif
-        jack->nid = nid;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
-        jack->dev_id = dev_id;
-#endif
-        jack->jack_dirty = 1;
-        if (existing_nid_jack) {
-                jack->tag = existing_nid_jack->tag;
-
-                /*
-                 * Copy jack_detect from existing_nid_jack to avoid
-                 * snd_hda_jack_detect_enable_callback_mst() making multiple
-                 * SET_UNSOLICITED_ENABLE calls on the same pin.
-                 */
-                jack->jack_detect = existing_nid_jack->jack_detect;
-        } else {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
-                jack->tag = codec->jacktbl_used;
-#else
-                jack->tag = codec->jacktbl.used;
-#endif
-        }
-        //// use this to prevent AC_VERB_GET_PIN_SENSE (f09) verbs being sent - not seen in OSX logs
-        // well it does but it also makes the jack seem permanently connected
-        // now going with Dell style fixup
-        //jack->phantom_jack = 1;
-        return jack;
-}
 
 // another copied routine as this is local to hda_jack.c
-static struct hda_jack_callback *
-cs_8409_find_callback_from_list(struct hda_jack_tbl *jack,
-                                hda_jack_callback_fn func)
-{
-        struct hda_jack_callback *cb;
-
-        if (!func)
-                return NULL;
-
-        for (cb = jack->callback; cb; cb = cb->next) {
-                if (cb->func == func)
-                        return cb;
-        }
-
-        return NULL;
-}
 
 // quick debug callback list function
+#if defined(MYSOUNDDEBUG) || defined(MYSOUNDDEBUGFULL)
 static void cs_8409_dump_callback(struct hda_codec *codec)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
@@ -971,7 +863,7 @@ static void cs_8409_dump_callback(struct hda_codec *codec)
 
         for (jack = codec->jacktbl; jack; jack = jack->next, i++) {
                 for (cb = jack->callback; cb; cb = cb->next) {
-		        printk("snd_hda_intel: cs_8409_dump_callback jack num %d nid 0x%02x tag 0x%08x func %pF\n",i,jack->nid,jack->tag,cb->func);
+		        pr_debug("snd_hda_intel: cs_8409_dump_callback jack num %d nid 0x%02x tag 0x%08x func %pS\n",i,jack->nid,jack->tag,cb->func);
                 }
         }
 #else
@@ -981,94 +873,22 @@ static void cs_8409_dump_callback(struct hda_codec *codec)
 
         for (i = 0; i < codec->jacktbl.used; i++, jack++) {
                 for (cb = jack->callback; cb; cb = cb->next) {
-		        printk("snd_hda_intel: cs_8409_dump_callback jack num %d nid 0x%02x tag 0x%08x func %pF\n",i,jack->nid,jack->tag,cb->func);
+		        pr_debug("snd_hda_intel: cs_8409_dump_callback jack num %d nid 0x%02x tag 0x%08x func %pS\n",i,jack->nid,jack->tag,cb->func);
                 }
         }
 #endif
 
         return;
 }
+#endif
 
 // copy of snd_hda_jack_detect_enable_callback code so doesnt send AC_VERB_SET_UNSOLICITED_ENABLE
 // for Apple there are no AC_VERB_SET_UNSOLICITED_ENABLE verbs sent for 8409
 // it appears unsolicited response is pre-enabled
 // but we need to fix this to setup the callback on such responses
 // note that the current (>5.13) callback does not have a tag argument
-static struct hda_jack_callback *
-cs_8409_hda_jack_detect_enable_callback(struct hda_codec *codec, hda_nid_t nid, int dev_id, int tag,
-				    hda_jack_callback_fn func)
-{
-	struct hda_jack_tbl *jack;
-	struct hda_jack_callback *callback = NULL;
-	int err;
-
-        myprintk("snd_hda_intel: cs_8409_hda_jack_detect_enable_callback nid 0x%02x dev_id %d tag 0x%02x\n", nid, dev_id, tag);
-
-	jack = cs_8409_hda_jack_tbl_new(codec, nid, dev_id);
-	if (!jack)
-		return ERR_PTR(-ENOMEM);
-
-	callback = cs_8409_find_callback_from_list(jack, func);
-
-	if (func && !callback) {
-		callback = kzalloc(sizeof(*callback), GFP_KERNEL);
-		if (!callback)
-			return ERR_PTR(-ENOMEM);
-		callback->func = func;
-		callback->nid = jack->nid;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
-                callback->dev_id = jack->dev_id;
-#endif
-		callback->next = jack->callback;
-		jack->callback = callback;
-	}
-
-	if (jack->jack_detect)
-		return callback; /* already registered */
-	jack->jack_detect = 1;
-	// update the tag - linux code just counted the number of jacks set up
-	// for a tag - now done in cs_8409_hda_jack_tbl_new
-	// DANGEROUS - we do NOT check for unique tag here!!
-	if (tag != 0)
-		jack->tag = tag;
-	if (codec->jackpoll_interval > 0)
-		return callback; /* No unsol if we're polling instead */
-	// apparently we dont need to send this
-	//err = snd_hda_codec_write_cache(codec, nid, 0,
-	//				 AC_VERB_SET_UNSOLICITED_ENABLE,
-	//				 AC_USRSP_EN | jack->tag);
-	//if (err < 0)
-	//	return ERR_PTR(err);
-	return callback;
-}
 
 // this is a copy of local routine call_jack_callback from hda_jack.c
-static void cs_8409_apple_call_jack_callback(struct hda_codec *codec, unsigned int res,
-                                             struct hda_jack_tbl *jack)
-{
-        struct hda_jack_callback *cb;
-
-        for (cb = jack->callback; cb; cb = cb->next) {
-		cb->jack = jack;
-		cb->unsol_res = res;
-                cb->func(codec, cb);
-	}
-        if (jack->gated_jack) {
-                struct hda_jack_tbl *gated =
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
-                        snd_hda_jack_tbl_get_mst(codec, jack->gated_jack, jack->dev_id);
-#else
-                        snd_hda_jack_tbl_get(codec, jack->gated_jack);
-#endif
-                if (gated) {
-                        for (cb = gated->callback; cb; cb = cb->next) {
-				cb->jack = jack;
-				cb->unsol_res = res;
-                                cb->func(codec, cb);
-			}
-                }
-        }
-}
 
 
 static const struct snd_pcm_chmap_elem cs_8409_chmap[] = {
@@ -1119,10 +939,6 @@ static void cs_8409_add_chmap_ctls(struct hda_codec *codec)
 
         mycodec_dbg(codec, "cs_8409_add_chmap_ctls exit");
 }
-#endif
-
-#ifdef ADD_EXTENDED_VERB
-static void cs_8409_set_extended_codec_verb(void);
 #endif
 
 
@@ -1201,26 +1017,6 @@ static void cs_8409_dump_auto_config(struct hda_codec *codec, const char *label_
 }
 
 
-static void cs_8409_dump_path(struct nid_path *path)
-{
-        int i;
-        int j;
-
-        myprintk("snd_hda_intel: dump path\n");
-
-        myprintk("snd_hda_intel: path %d: active %d pin_enabled %d pin_fixed %d stream_enabled %d\n", i, path->active, path->pin_enabled, path->pin_fixed, path->stream_enabled);
-        myprintk("snd_hda_intel:     path %d: depth %d\n", i, path->depth);
-        for(j=0; j < path->depth; j++) {
-                        myprintk("snd_hda_intel:     path %d: path nid 0x%02x idx %d multi %d\n", j, path->path[j], path->idx[j], path->multi[j]);
-        }
-        for(j=0; j < NID_PATH_NUM_CTLS; j++) {
-                        myprintk("snd_hda_intel:     ctl %d: path 0x%08x\n", j, path->ctls[j]);
-        }
-
-        myprintk("snd_hda_intel: dump path end\n");
-}
-
-
 // so now think multi in the path is different from multiout
 // - now think its about if there are multiple connections as listed by AC_VERB_GET_CONNECT_LIST
 // - still havent figured out idx tho
@@ -1251,7 +1047,6 @@ static void cs_8409_dump_paths(struct hda_codec *codec, const char *label_string
 }
 
 
-
 // renamed this function as we dont want it called on resume
 // because we are using an explicit version of build controls we can add it there
 
@@ -1262,7 +1057,6 @@ static int cs_8409_apple_boot_init(struct hda_codec *codec)
 	struct cs8409_apple_spec *spec = NULL;
 	//struct snd_kcontrol *kctl = NULL;
 	int pcmcnt = 0;
-	int ret_unsol_enable = 0;
 
 	// so apparently if we do not define a resume function
 	// then this init function will be called on resume
@@ -1270,8 +1064,6 @@ static int cs_8409_apple_boot_init(struct hda_codec *codec)
 	// NOTE this is called for either playback or capture
 
         myprintk("snd_hda_intel: cs_8409_apple_boot_init\n");
-
-        //dump_stack();
 
 
         // NOTE that this function is called after the build pcm functions
@@ -1350,7 +1142,6 @@ static int cs_8409_apple_boot_init(struct hda_codec *codec)
 				}
 				else if (stream == SNDRV_PCM_STREAM_CAPTURE)
 				{
-					//if (hinfo->nid == 0x22)
 					if (hinfo->nid == spec->intmike_adc_nid ||
 					    hinfo->nid == 0x1a ||
 					    (spec->gen.dyn_adc_switch && hinfo->substreams > 0))
@@ -1377,12 +1168,7 @@ static int cs_8409_apple_boot_init(struct hda_codec *codec)
 
 
 	//list_for_each_entry(kctl, &codec->card->controls, list) {
-	//}
 
-
-#ifdef ADD_EXTENDED_VERB
-	cs_8409_set_extended_codec_verb();
-#endif
 
         myprintk("snd_hda_intel: end cs_8409_apple_boot_init\n");
 
@@ -1392,12 +1178,7 @@ static int cs_8409_apple_boot_init(struct hda_codec *codec)
 
 static int cs_8409_apple_init(struct hda_codec *codec)
 {
-	struct hda_pcm *info = NULL;
-	const struct hda_pcm_stream *hinfo = NULL;
-	struct cs8409_apple_spec *spec = NULL;
 	//struct snd_kcontrol *kctl = NULL;
-	int pcmcnt = 0;
-	int ret_unsol_enable = 0;
 
 	// not sure what the init function is supposed to be doing
 	// its called in snd_hda_codec_build_controls
@@ -1410,24 +1191,15 @@ static int cs_8409_apple_init(struct hda_codec *codec)
 
 	myprintk("snd_hda_intel: cs_8409_apple_init\n");
 
-	//dump_stack();
 
-
-	//if (spec->vendor_nid == CS420X_VENDOR_NID) {
 	//	/* init_verb sequence for C0/C1/C2 errata*/
-	//	snd_hda_sequence_write(codec, cs_errata_init_verbs);
-	//	snd_hda_sequence_write(codec, cs_coef_init_verbs);
 	//} else if (spec->vendor_nid == CS4208_VENDOR_NID) {
-	//	snd_hda_sequence_write(codec, cs4208_coef_init_verbs);
-	//}
 
 
 	//// so it looks as tho we have an issue when using headsets
 	//// - because the 8409 is totally messed up it does not switch the inputs
 	//// when a headset is plugged in
 	//// not sure about this here - maybe move to where disable internal mike nodes
-	//if (spec->jack_present) {
-	//}
 
 
 	// so the following powers on all active nodes - but if we have just plugged
@@ -1436,29 +1208,13 @@ static int cs_8409_apple_init(struct hda_codec *codec)
 	// commenting this as we dont need it
 	// it powers on the nids, plus updates the mute/volume
 	// via path_power_update and activate_amp_in or activate_amp_out
-	//snd_hda_gen_init(codec);
 
 
 	// read UNSOL enable data to see what initial setup is
-        //ret_unsol_enable = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_UNSOLICITED_RESPONSE, 0);
-	//mycodec_dbg(codec,"UNSOL event 0x01 boot setup is 0x%08x\n",ret_unsol_enable);
-        //ret_unsol_enable = snd_hda_codec_read(codec, 0x47, 0, AC_VERB_GET_UNSOLICITED_RESPONSE, 0);
-	//mycodec_dbg(codec,"UNSOL event 0x47 boot setup is 0x%08x\n",ret_unsol_enable);
 
 
-	//if (spec->gpio_mask) {
-	//	snd_hda_codec_write(codec, 0x01, 0, AC_VERB_SET_GPIO_MASK,
-	//			    spec->gpio_mask);
-	//	snd_hda_codec_write(codec, 0x01, 0, AC_VERB_SET_GPIO_DIRECTION,
-	//			    spec->gpio_dir);
-	//	snd_hda_codec_write(codec, 0x01, 0, AC_VERB_SET_GPIO_DATA,
-	//			    spec->gpio_data);
-	//}
-
-	//if (spec->vendor_nid == CS420X_VENDOR_NID) {
 	//	init_input_coef(codec);
 	//	init_digital_coef(codec);
-	//}
 
 
 	myprintk("snd_hda_intel: end cs_8409_apple_init\n");
@@ -1548,8 +1304,6 @@ static int cs_8409_apple_build_controls(struct hda_codec *codec)
 	int err;
 
 	myprintk("snd_hda_intel: cs_8409_apple_build_controls\n");
-	//dump_stack();
-
 
 
 	// try here - its mainly dumping the pcms which have been built by now
@@ -1571,11 +1325,9 @@ static int cs_8409_apple_build_controls(struct hda_codec *codec)
 	// this seems better as snd_hda_gen_build_controls does an hda_exec_init_verbs call
 	// before calling the init patch_ops function
 	// - on the other hand currently it is just dumping data doesnt actually do anything
-	//cs_8409_apple_boot_init(codec);
 
 
 	// before or after the snd_hda_apply_fixup??
-	//cs_8409_add_chmap_ctls(codec);
 
 	myprintk("snd_hda_intel: end cs_8409_apple_build_controls\n");
 	return 0;
@@ -1606,7 +1358,6 @@ static int cs_8409_apple_build_pcms(struct hda_codec *codec)
 
 
         list_for_each_entry(pcm, &codec->pcm_list_head, list) {
-                struct snd_pcm_chmap *chmap;
                 //const struct snd_pcm_chmap_elem *elem;
 		if (pcm != NULL) {
 			myprintk("snd_hda_intel: cs_8409_apple_build_pcms name %s\n", pcm->name);
@@ -1663,7 +1414,6 @@ static void cs8409_fix_caps_debug(struct hda_codec *codec, unsigned int nid)
 }
 
 
-
 // set up some local routines we can call in our main code to call the hda functions we need
 
 static void cs_8409_cs42l83_mark_jack(struct hda_codec *codec)
@@ -1676,7 +1426,7 @@ static void cs_8409_cs42l83_mark_jack(struct hda_codec *codec)
         // first explicitly get the jacktbl entry using the known jack nids
         // so can create the res data tag to pass to the standard snd_hda_jack_unsol_event
         // (minus actual GPIO etc data usually seen in the res)
-        // - which then scans the jacktbl for the tag etc 
+        // - which then scans the jacktbl for the tag etc
         // but primarily marks the jack as dirty prior to snd_hda_jack_report_sync call
         // plus calls the jack callbacks
 
@@ -1695,7 +1445,6 @@ static void cs_8409_cs42l83_mark_jack(struct hda_codec *codec)
         // so we have multiple calls to snd_hda_jack_report_sync
         // so far looks as though this is OK as eventually snd_hda_jack_report_sync calls snd_kctl_jack_report
         // to update user side which first checks if stored data is same as updated data and if so does nothing
-        //snd_hda_jack_report_sync(codec);
 
         mycodec_info(codec, "end cs_8409_cs42l83_mark_jack\n");
 }
@@ -1709,12 +1458,6 @@ static void cs_8409_cs42l83_jack_report_sync(struct hda_codec *codec)
 
 
 // this function is for updating jacks when headphone is plugged in or unplugged
-static void cs_8409_cs42l83_jack_report_hp_update(struct hda_codec *codec, int plugin)
-{
-        mycodec_info(codec, "cs_8409_cs42l83_jack_report_hp_update: %s\n", (plugin?"plugin":"unplug"));
-
-        snd_hda_jack_report_sync(codec);
-}
 
 
 static void cs_8409_cs42l83_unsol_event_handler(struct hda_codec *codec, unsigned int unsol_res);
@@ -1735,22 +1478,11 @@ static void cs_8409_cs42l83_jack_unsol_event(struct hda_codec *codec, unsigned i
 
 static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, unsigned int res)
 {
-        struct hda_jack_tbl *event;
-        //int ret_unsol_enable = 0;
-        //int tag = (res >> AC_UNSOL_RES_TAG_SHIFT) & 0x7f;
         int tag = (res & AC_UNSOL_RES_TAG) >> AC_UNSOL_RES_TAG_SHIFT;
 
 	// so we have confirmed that these unsol responses are not in linux kernel interrupt state
-	//if (in_interrupt())
-	//	mycodec_info(codec, "cs_8409_cs42l83_unsol_event - INTERRUPT\n");
-	//else
-	//	mycodec_info(codec, "cs_8409_cs42l83_unsol_event - not interrupt\n");
 
         //// read UNSOL enable data to see what current setup is
-        //ret_unsol_enable = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_UNSOLICITED_RESPONSE, 0);
-        //mycodec_dbg(codec,"UNSOL event 0x01 at unsol is 0x%08x\n",ret_unsol_enable);
-        //ret_unsol_enable = snd_hda_codec_read(codec, 0x47, 0, AC_VERB_GET_UNSOLICITED_RESPONSE, 0);
-        //mycodec_dbg(codec,"UNSOL event 0x47 at unsol is 0x%08x\n",ret_unsol_enable);
 
         // so it seems the low order byte of the res for the 8409 is a copy of the GPIO register state
         //// - except that we dont seem to pass this to the callback functions!! - well that was for linux kernel version 4
@@ -1780,11 +1512,9 @@ static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, uns
         // from the appropriate place as called by the cs_8409_cs42l83_unsol_event_handler call chain
 
 
-
         // this likely was for kernel version 4 - all kernel 5 versions seem to pass res to call_jack_callback
         //// its the callback struct thats passed as an argument to the callback function
         //// so stuff the res data in the private_data member which seems to be used for such a purpose
-        ////event->callback->private_data = res;
 
         // leave this as is even tho so far have only 1 tag so not really needed
         // so could just call the callback routine directly here
@@ -1792,7 +1522,6 @@ static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, uns
         // at the moment we are ignoring any power up/down calls - everything is permanently powered on
         // we still have to deal with mic_autoswitch
         // we could do this in the new cs_8409_cs42l83_mark_jack function
-        //cs_8409_apple_call_jack_callback(codec, res, event);
 
 
         cs_8409_cs42l83_unsol_event_handler(codec, res);
@@ -1809,7 +1538,6 @@ static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, uns
         // jack plug/unplug event
         // however now think we need to move the actual call to when we know we have a jack
         // (as per the Dell code to after the cs42l83 headphone sense)
-        //snd_hda_jack_report_sync(codec);
 }
 
 // Im pretty convinced that Apple uses a timed event from the plugin event
@@ -1819,12 +1547,8 @@ static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, uns
 // which is not clear is going to work here
 // now think just using msleeps is the way to go - this is similar to code in patch_realtek.c
 // for dealing with similar issues
-//static struct timer_list cs_8409_hp_timer;
 
 //static void cs_8409_hp_timer_callback(struct timer_list *tlist)
-//{
-//        myprintk("snd_hda_intel: cs_8409_hp_timer_callback\n");
-//}
 
 // have an explict one for 8409
 // cs_free is just a definition
@@ -1840,7 +1564,6 @@ static void cs_8409_apple_free(struct hda_codec *codec)
         cs8409_disable_i2c_clock(codec);
 #endif
 
-	//del_timer(&cs_8409_hp_timer);
 
 	snd_hda_gen_free(codec);
 }
@@ -1862,7 +1585,6 @@ static const struct hda_codec_ops cs_8409_apple_patch_ops = {
 };
 
 
-
 //      jack handling analysis
 //      now it appears that unsolicited events are assumed to be due to jack plug/unplug events
 //      so the .unsol_event function is the primary handling function for this
@@ -1871,9 +1593,6 @@ static const struct hda_codec_ops cs_8409_apple_patch_ops = {
 //      this includes enabling/disabling whether we see a Headphone entry in the settings sound dialog
 
 
-static int cs_8409_apple_create_input_ctls(struct hda_codec *codec);
-
-static void cs_8409_cs42l83_callback(struct hda_codec *codec, struct hda_jack_callback *event);
 
 
 static int cs_8409_apple_parse_auto_config(struct hda_codec *codec)
@@ -1908,7 +1627,6 @@ static int cs_8409_apple_parse_auto_config(struct hda_codec *codec)
 	// (also by pin power setup)
 	// so now think we should NOT do this - we would need to add this per jack nid but we only
 	// want to call cs_8409_cs42l83_callback once per unsol event
-	//cs_8409_hda_jack_detect_enable_callback(codec, 0x01, 0, 0x37, cs_8409_cs42l83_callback);
 
 	// debug dump of codec jack table callback functions
 #ifdef MYSOUNDDEBUGFULL
@@ -1994,7 +1712,6 @@ static int cs_8409_add_adc_nid(struct hda_codec *codec, hda_nid_t pin)
 		if (type != AC_WID_AUD_IN || (caps & AC_WCAP_DIGITAL))
 			continue;
 
-		//myprintk("snd_hda_intel: cs_8409_add_adc_nid nid 0x%x\n",nid);
 
 		{
 		const hda_nid_t *connptr = NULL;
@@ -2002,7 +1719,6 @@ static int cs_8409_add_adc_nid(struct hda_codec *codec, hda_nid_t pin)
 		int i;
 		fndnid = 0;
 		for (i = 0; i < num_conns; i++) {
-			//myprintk("snd_hda_intel: cs_8409_add_adc_nid %d 0x%x\n",num_conns,connptr[i]);
 			if (connptr[i] == pin) {
 				fndnid = nid;
 			}
@@ -2030,7 +1746,6 @@ static int cs_8409_add_adc_nid(struct hda_codec *codec, hda_nid_t pin)
 
 	return nums;
 }
-
 
 
 // copied from parse_capture_source in hda_generic.c
@@ -2099,8 +1814,6 @@ static int cs_8409_apple_create_input_ctls(struct hda_codec *codec)
 
 	// we cannot do this
 	//num_adcs = cs_8409_fill_adc_nids(codec);
-	//if (num_adcs < 0)
-	//	return 0;
 
 	// clear out the auto config setup
 	// hope that all_adcs is not different from adc_nids - doesnt seem to be for auto config only
@@ -2150,7 +1863,6 @@ static int cs_8409_apple_create_input_ctls(struct hda_codec *codec)
 
 		//// now scan the adc nodes and find one connected to this pin
 		//fndadc = cs_8409_add_adc_nid(codec, pin);
-		//if (!fndadc)
 		//	continue;
 
 		val = PIN_IN;
@@ -2177,16 +1889,7 @@ static int cs_8409_apple_create_input_ctls(struct hda_codec *codec)
 		}
 
 		// so connections are from the adc nid to the input pin nid
-		//{
-		//const hda_nid_t conn[256];
 		//const hda_nid_t *connptr = conn;
-		//int num_conns = snd_hda_get_conn_list(codec, pin, &connptr);
-		//int i;
-		//myprintk("snd_hda_intel: cs_8409_apple_create_input_ctls pin 0x%x num conn %d\n",pin,num_conns);
-		//for (i = 0; i < num_conns; i++) {
-		//	myprintk("snd_hda_intel: cs_8409_apple_create_input_ctls pin 0x%x conn 0x%x\n",pin,conn[i]);
-		//}
-		//}
 
 
 		// this is the problem routine - this loops over the adcs to do anything
@@ -2198,11 +1901,6 @@ static int cs_8409_apple_create_input_ctls(struct hda_codec *codec)
 			return err;
 
 		// comment for the moment as needs lots of other functions
-		//if (spec->add_jack_modes) {
-		//	err = create_in_jack_mode(codec, pin);
-		//	if (err < 0)
-		//		return err;
-		//}
 	}
 
 	/* add stereo mix when explicitly enabled via hint */
@@ -2223,109 +1921,9 @@ static int cs_8409_apple_create_input_ctls(struct hda_codec *codec)
 #endif
 
 /* do I need this for 8409 - I certainly need some gpio patching */
-static void cs_8409_apple_fixup_gpio(struct hda_codec *codec,
-                                     const struct hda_fixup *fix, int action)
-{
-       myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio\n");
-
-       // allowable states
-       // HDA_FIXUP_ACT_PRE_PROBE,
-       // HDA_FIXUP_ACT_PROBE,
-       // HDA_FIXUP_ACT_INIT,
-       // HDA_FIXUP_ACT_BUILD,
-       // HDA_FIXUP_ACT_FREE,
-
-       // so inspection suggests no eapd usage on macs - no 0xf0c or 0x70c commands sent
-
-       if (action == HDA_FIXUP_ACT_PRE_PROBE) {
-               //struct cs8409_apple_spec *spec = codec->spec;
-
-               myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio pre probe\n");
-
-               //myprintk("fixup gpio hp=0x%x speaker=0x%x\n", hp_out_mask, speaker_out_mask);
-               //spec->gpio_eapd_hp = hp_out_mask;
-               //spec->gpio_eapd_speaker = speaker_out_mask;
-               //spec->gpio_mask = 0xff;
-               //spec->gpio_data =
-               //  spec->gpio_dir =
-               //  spec->gpio_eapd_hp | spec->gpio_eapd_speaker;
-       }
-       else if (action == HDA_FIXUP_ACT_PROBE) {
-               myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio probe\n");
-       }
-       else if (action == HDA_FIXUP_ACT_INIT) {
-               myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio init\n");
-       }
-       else if (action == HDA_FIXUP_ACT_BUILD) {
-               myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio build\n");
-       }
-       else if (action == HDA_FIXUP_ACT_FREE) {
-               myprintk("snd_hda_intel: cs_8409_apple_fixup_gpio free\n");
-       }
-       myprintk("snd_hda_intel: end cs_8409_apple_fixup_gpio\n");
-}
 
 
 // this is from a previous 8409 fixup - remove when see what need to be replaced by
-
-#ifdef APPLE_FIXUPS
-
-/* CS8409 */
-enum {
-       CS8409_MBP131,
-       CS8409_APPLE_GPIO_0,
-       CS8409_MBP143,
-       CS8409_APPLE_GPIO,
-};
-
-static const struct hda_model_fixup cs8409_apple_models[] = {
-       { .id = CS8409_MBP131, .name = "mbp131" },
-       { .id = CS8409_MBP143, .name = "mbp143" },
-       {}
-};
-
-
-static const struct snd_pci_quirk cs8409_apple_fixup_tbl[] = {
-       SND_PCI_QUIRK(0x106b, 0x3300, "MacBookPro 13,1", CS8409_MBP131),
-       //SND_PCI_QUIRK(0x106b, 0x3600, "MacBookPro 14,2", CS8409_MBP143),
-       SND_PCI_QUIRK(0x106b, 0x3900, "MacBookPro 14,3", CS8409_MBP143),
-       //SND_PCI_QUIRK(0x106b, 0x0f00, "Imac 18,2", CS8409_MBP143),
-       //SND_PCI_QUIRK(0x106b, 0x1000, "Imac 18,3", CS8409_MBP143),
-       //SND_PCI_QUIRK(0x106b, 0x1000, "Imac 19,1", CS8409_MBP143),
-       {} /* terminator */
-};
-
-static const struct hda_pintbl mbp131_pincfgs[] = {
-       {} /* terminator */
-};
-
-static const struct hda_pintbl mbp143_pincfgs[] = {
-       {} /* terminator */
-};
-
-static const struct hda_fixup cs8409_apple_fixups[] = {
-       [CS8409_MBP131] = {
-               .type = HDA_FIXUP_PINS,
-               .v.pins = mbp131_pincfgs,
-               .chained = true,
-               .chain_id = CS8409_APPLE_GPIO_0,
-       },
-       [CS8409_APPLE_GPIO_0] = {
-               .type = HDA_FIXUP_FUNC,
-               .v.func = cs_8409_apple_fixup_gpio,
-       },
-       [CS8409_MBP143] = {
-               .type = HDA_FIXUP_PINS,
-               .v.pins = mbp143_pincfgs,
-               .chained = true,
-               .chain_id = CS8409_APPLE_GPIO,
-       },
-       [CS8409_APPLE_GPIO] = {
-               .type = HDA_FIXUP_FUNC,
-               .v.func = cs_8409_apple_fixup_gpio,
-       },
-};
-#endif
 
 
 // as per Apple we need to fix the pin config for the linein nid (it defaults as no conn, Line Out which messes the auto config)
@@ -2345,25 +1943,9 @@ static const struct hda_pintbl imac_pincfgs[] = {
 
 static void cs_8409_cs42l83_unsolicited_response(struct hda_codec *codec, unsigned int res);
 
-static void cs_8409_cs42l83_callback(struct hda_codec *codec, struct hda_jack_callback *event)
-{
-        struct cs8409_apple_spec *spec = codec->spec;
-
-        mycodec_info(codec, "cs_8409_cs42l83_callback %pF\n", cs_8409_cs42l83_callback);
-
-	// for kernel version 4 we stored the unsol res data in private_data
-	// - now its a separate entity
-        ////cs_8409_cs42l83_unsol_event_handler(codec, event->private_data);
-
-        cs_8409_cs42l83_unsol_event_handler(codec, event->unsol_res);
-
-        mycodec_info(codec, "cs_8409_cs42l83_callback end\n");
-}
-
 
 static void cs_8409_cs42l83_unsol_event_handler(struct hda_codec *codec, unsigned int unsol_res)
 {
-	struct cs8409_apple_spec *spec = codec->spec;
 
 	mycodec_info(codec, "cs_8409_cs42l83_unsol_event_handler\n");
 
@@ -2377,7 +1959,6 @@ static void cs_8409_cs42l83_unsol_event_handler(struct hda_codec *codec, unsigne
 	// now think timers not the way to go
 	// patch_realtek.c has to deal with similar issues of plugin, headset detection
 	// and just uses msleep calls
-	//mod_timer(&cs_8409_hp_timer, jiffies + msecs_to_jiffies(250));
 
         // the delayed_work feature might be a way to go tho
 
@@ -2393,8 +1974,7 @@ static void cs_8409_cs42l83_unsol_event_handler(struct hda_codec *codec, unsigne
 
 static void cs_8409_automute(struct hda_codec *codec)
 {
-	struct cs8409_apple_spec *spec = codec->spec;
-	dev_info(hda_codec_dev(codec), "cs_8409_automute called\n");
+	dev_dbg(hda_codec_dev(codec), "cs_8409_automute called\n");
 }
 
 
@@ -2434,125 +2014,9 @@ static void cs_8409_capture_pcm_hook_cleanup_locked(struct hda_pcm_stream *hinfo
 
 // new attempt if we decide to use the existing fixup mechanism to handle setup
 
-#ifdef APPLE_FIXUPS
-static int patch_cs8409_apple_nouse(struct hda_codec *codec)
-{
-	struct cs8409_apple_spec *spec = codec->spec;
-	//struct cs8409_spec *spec = codec->spec;
-        int err;
-        int itm;
-
-        snd_hda_pick_fixup(codec, cs8409_apple_models, cs8409_apple_fixup_tbl, cs8409_apple_fixups);
-
-        mycodec_dbg(codec, "Picked ID=%d, VID=%08x, DEV=%08x\n", codec->fixup_id,
-                         codec->bus->pci->subsystem_vendor,
-                         codec->bus->pci->subsystem_device);
-
-        snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_PRE_PROBE);
-
-        err = cs8409_apple_parse_auto_config(codec);
-        if (err < 0) {
-                cs8409_free(codec);
-                return err;
-        }
-
-        snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_PROBE);
-        return 0;
-}
-#endif
-
 
 // for Apple we need multiple versions because so far macbook pro and imacs use different nids
-static int cs8409_cs42l83_macbook_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
-                                            unsigned int *res)
-{
-        struct hda_codec *codec = container_of(dev, struct hda_codec, core);
-        struct cs8409_apple_spec *spec = codec->spec;
-        //struct cs8409_spec *spec = codec->spec;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
-        struct sub_codec *cs42l83 = spec->scodecs[CS8409_CODEC0];
-#endif
 
-        unsigned int nid = ((cmd >> 20) & 0x07f);
-        unsigned int verb = ((cmd >> 8) & 0x0fff);
-
-        /* CS8409 pins have no AC_PINSENSE_PRESENCE
-	 * capabilities. We have to intercept 2 calls for pins 0x24 and 0x34
-         * and return correct pin sense values for read_pin_sense() call from
-         * hda_jack based on CS42L42 jack detect status.
-         */
-#ifdef APPLE_PINSENSE_FIXUP
-        switch (nid) {
-        case CS8409_CS42L83_HP_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->hp_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-                break;
-        case CS8409_CS42L83_HP_MIC_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->mic_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-        case CS8409_CS42L83_MACBOOK_LINEIN_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->linein_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-                break;
-        default:
-                break;
-        }
-#endif
-
-        return spec->exec_verb(dev, cmd, flags, res);
-}
-
-static int cs8409_cs42l83_imac_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
-                                         unsigned int *res)
-{
-        struct hda_codec *codec = container_of(dev, struct hda_codec, core);
-        struct cs8409_apple_spec *spec = codec->spec;
-        //struct cs8409_spec *spec = codec->spec;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
-        struct sub_codec *cs42l83 = spec->scodecs[CS8409_CODEC0];
-#endif
-
-        unsigned int nid = ((cmd >> 20) & 0x07f);
-        unsigned int verb = ((cmd >> 8) & 0x0fff);
-
-        /* CS8409 pins have no AC_PINSENSE_PRESENCE
-	 * capabilities. We have to intercept 2 calls for pins 0x24 and 0x34
-         * and return correct pin sense values for read_pin_sense() call from
-         * hda_jack based on CS42L42 jack detect status.
-         */
-#ifdef APPLE_PINSENSE_FIXUP
-        switch (nid) {
-        case CS8409_CS42L83_HP_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->hp_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-                break;
-        case CS8409_CS42L83_HP_MIC_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->mic_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-                break;
-        case CS8409_CS42L83_IMAC_LINEIN_PIN_NID:
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        *res = (cs42l83->linein_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-                break;
-        default:
-                break;
-        }
-#endif
-
-        return spec->exec_verb(dev, cmd, flags, res);
-}
 
 static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
                                     unsigned int *res)
@@ -2561,21 +2025,17 @@ static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, u
         struct cs8409_apple_spec *spec = codec->spec;
         //struct cs8409_spec *spec = codec->spec;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
-        struct sub_codec *cs42l83 = spec->scodecs[CS8409_CODEC0];
 #endif
 
         unsigned int nid = ((cmd >> 20) & 0x07f);
         unsigned int verb = ((cmd >> 8) & 0x0fff);
 
 	// we have confirmed this is being called
-	//myprintk("snd_hda_intel: cs 8409 exec verb 0x%04x 0x%x\n", nid, verb);
 
 #ifdef APPLE_PINSENSE_FIXUP
         // or we could have a single function and the following
         if (nid == CS8409_CS42L83_HP_PIN_NID) {
-		//myprintk("snd_hda_intel: cs 8409 exec verb 0x%04x 0x%x\n", nid, verb);
                 if (verb == AC_VERB_GET_PIN_SENSE) {
-			//myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, cs42l83->hp_jack_in);
                         //*res = (cs42l83->hp_jack_in) ? AC_PINSENSE_PRESENCE : 0;
                         // initially use my jack_present flag integer
 			myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present);
@@ -2583,9 +2043,7 @@ static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, u
                         return 0;
                 }
         } else if (nid == CS8409_CS42L83_HP_MIC_PIN_NID) {
-		//myprintk("snd_hda_intel: cs 8409 exec verb 0x%04x 0x%x\n", nid, verb);
                 if (verb == AC_VERB_GET_PIN_SENSE) {
-			//myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, cs42l83->mic_jack_in);
                         //*res = (cs42l83->mic_jack_in) ? AC_PINSENSE_PRESENCE : 0;
                         // initially use my jack_present flag integer
 			myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present && spec->have_mike);
@@ -2593,9 +2051,7 @@ static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, u
                         return 0;
                 }
         } else if (nid == spec->linein_nid) {
-                //myprintk("snd_hda_intel: cs 8409 exec verb 0x%04x 0x%x\n", nid, verb);
                 if (verb == AC_VERB_GET_PIN_SENSE) {
-                        //myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, cs42l83->linein_jack_in);
                         //*res = (cs42l83->linein_jack_in) ? AC_PINSENSE_PRESENCE : 0;
                         // initially use my jack_present flag integer
                         myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present);
@@ -2619,11 +2075,9 @@ static struct cs8409_apple_spec *cs8409_apple_alloc_spec(struct hda_codec *codec
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
 	spec->codec = codec;
 #endif
-	//spec->vendor_nid = vendor_nid;
 
 	// this allows power control per nid - for Apple ignoring all power control for now
 	// this removes eg power up/down on jack plugin/unplug
-	//codec->power_save_node = 1;
 	// looks like we need an explicit set - 1 maybe default
 	codec->power_save_node = 0;
 	mutex_init(&spec->apple_mutex);
@@ -2859,9 +2313,7 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         struct cs8409_apple_spec *spec;
         int err;
         int itm;
-        int i;
         //hda_nid_t *dac_nids_ptr = NULL;
-        const struct hda_pincfg *pin;
         int fixup_found = 0;
 
         int explicit = 0;
@@ -2870,9 +2322,7 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         //struct hda_pcm_stream *hinfo = NULL;
 
         myprintk("snd_hda_intel: Patching for CS8409 Apple - explicit %d\n", explicit);
-        //mycodec_info(codec, "Patching for CS8409 Apple - %d\n", explicit);
 
-        //dump_stack();
 
         spec = cs8409_apple_alloc_spec(codec);
         if (!spec)
@@ -2883,7 +2333,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 
         spec->beep_nid = CS8409_BEEP_NID;
 
-        spec->use_data = 0;
 
         spec->spk_vol[0] = 0xcf;
         spec->spk_vol[1] = 0xcf;
@@ -2899,15 +2348,8 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // note that if the pinconfigs lists are empty the pin config fixup
         // is effectively ignored
 
-        //myprintk("cs8409 - 1\n");
-        //snd_hda_pick_fixup(codec, cs8409_apple_models, cs8409_apple_fixup_tbl, cs8409_apple_fixups);
 
-        //mycodec_dbg(codec, "Picked ID=%d, VID=%08x, DEV=%08x\n", codec->fixup_id,
         //                 codec->bus->pci->subsystem_vendor,
-        //                 codec->bus->pci->subsystem_device);
-
-        //myprintk("cs8409 - 2\n");
-        //snd_hda_apply_fixup(codec, HDA_FIXUP_ACT_PRE_PROBE);
 
 
         // check if we have an implementation for the current machine
@@ -2934,12 +2376,10 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         }
 
 
-
         // the following coding is the HDA_FIXUP_ACT_PRE_PROBE phase
 
 
 	//issue init verbs here
-	//snd_hda_add_verbs(codec, cs8409_cs42l83_init_verbh);
 
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
@@ -2965,11 +2405,9 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 	spec->num_scodecs = 1;
 	spec->scodecs[CS8409_CODEC0]->codec = codec;
 
-	//codec->patch_ops = cs8409_cs42l83_patch_ops;
 
         if (explicit)
                {
-               //codec->patch_ops = cs_8409_apple_patch_ops_explicit;
                }
         else
                codec->patch_ops = cs_8409_apple_patch_ops;
@@ -2983,14 +2421,12 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 	spec->gen.suppress_vmaster = 1;
 
         // we probably also want to suppress auto mic
-	//spec->gen.suppress_auto_mic = 1;
 
 	// dell GPIO pins are : /* GPIO 5 out, 3,4 in */
 	// what is true is the cs8409 interrupt GPIO is pin 1
 	// aah - the reset GPIO pin is 0x02
 	spec->gpio_dir = spec->scodecs[CS8409_CODEC0]->reset_gpio;
 	spec->gpio_data = 0;
-	//spec->gpio_mask = 0x03f;
 	if (codec->core.subsystem_id == 0x106b3900) {
 		spec->gpio_mask = 0x07;
 	}
@@ -3006,22 +2442,10 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 
 
 	// dell init : /* Basic initial sequence for specific hw configuration */
-	//snd_hda_sequence_write(codec, cs8409_cs42l42_init_verbs);
 
 
         //snd_array_for_each(&codec->init_pins, i, pin) {
-        //        hda_nid_t nid = pin->nid;
-        //        u32 cfg = pin->cfg;
-        //	myprintk("snd_hda_intel: print pincfg init    0x%02x: 0x%02x: 0x%08x\n", i, nid, cfg);
-	//}
         //snd_array_for_each(&codec->driver_pins, i, pin) {
-        //        hda_nid_t nid = pin->nid;
-        //        u32 cfg = pin->cfg;
-        //	myprintk("snd_hda_intel: print pincfg driver  0x%02x: 0x%02x: 0x%08x\n", i, nid, cfg);
-	//}
-
-        //for (i = 0; i < codec->core.num_nodes; i++)
-        //	myprintk("snd_hda_intel: print wcaps pre  0x%02x 0x%08x\n", i, codec->wcaps[i]);
 
 
         // as per Apple we need to fix the pin config for the linein nid (it defaults as no conn, Line Out which messes the auto config)
@@ -3029,14 +2453,8 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // except define device as line in not mic in as per Apple plus make it a jack like
         // the other jack inputs (so 0x00800101 not 0x90a00101 as per Apple)
 
-        //static const struct hda_pintbl macbook_pro_pincfgs[] = {
-        //        { 0x45, 0x00800101 },
         //        { }
-        //};
-        //static const struct hda_pintbl imac_pincfgs[] = {
-        //        { 0x44, 0x00800101 },
         //        { }
-        //};
 
 
         // cs8409_fix_caps overrides the jack nid to AC_PINCAP_IMP_SENSE and AC_PINCAP_PRES_DETECT parameters
@@ -3051,8 +2469,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 #if 1
 	// we have one jack but 2 nids to setup - one for output and one for input
 	// the headphone output/input is same for both imac and macbook pros
-	//cs8409_fix_caps(codec, CS8409_CS42L83_HP_PIN_NID);
-	//cs8409_fix_caps(codec, CS8409_CS42L83_HP_MIC_PIN_NID);
 	// version of cs8409_fix_caps with some debug prints
 	cs8409_fix_caps_debug(codec, CS8409_CS42L83_HP_PIN_NID);
 	cs8409_fix_caps_debug(codec, CS8409_CS42L83_HP_MIC_PIN_NID);
@@ -3066,15 +2482,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 		cs8409_fix_caps(codec, CS8409_CS42L83_MACBOOK_LINEIN_PIN_NID);
 	}
 #endif
-
-        //for (i = 0; i < codec->core.num_nodes; i++)
-        //	myprintk("snd_hda_intel: print wcaps post 0x%02x 0x%08x\n", i, codec->wcaps[i]);
-
-
-        //if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-        //       snd_hda_apply_pincfgs(codec, imac_pincfgs);
-        //else
-        //       snd_hda_apply_pincfgs(codec, macbook_pro_pincfgs);
 
 
         // note that the auto config doesnt issue any PIN_SENSE commands but it does use the PINCAP data
@@ -3104,28 +2511,18 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // pin sense state AND button state
 
 
-
 	// tip sense setups done here
 
 
 #else
         if (explicit)
                {
-               //codec->patch_ops = cs_8409_apple_patch_ops_explicit;
                }
         else
                codec->patch_ops = cs_8409_apple_patch_ops;
 #endif
 
         // moved to post auto config
-
-        //spec->gen.pcm_playback_hook = cs_8409_playback_pcm_hook;
-
-        //spec->gen.pcm_capture_hook = cs_8409_capture_pcm_hook;
-
-        //spec->gen.automute_hook = cs_8409_automute;
-
-        //timer_setup(&cs_8409_hp_timer, cs_8409_hp_timer_callback, 0);
 
 
         // use this to cause unsolicited responses to be stored
@@ -3271,12 +2668,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // not clear what nid should be used - 0x01 or 0x47
         // added a tag argument because we seem to get a tag
         // so far the tag seems to be 0x37
-        //cs_8409_hda_jack_detect_enable_callback(codec, 0x01, 0, 0x37, cs_8409_cs42l83_callback);
-
-        //myprintk("snd_hda_intel: cs 8409 jack used callback %d\n",codec->jacktbl.used);
-
-
-        //      cs8409_pinmux_init(codec);
 
 
         // so it appears we dont get interrupts in the auto config stage
@@ -3301,16 +2692,7 @@ static int patch_cs8409_apple(struct hda_codec *codec)
        // ah - may have figured this
        // except that at this point this is NULL - we need to be after build pcms
        //info = spec->gen.pcm_rec[0];
-       //if (info != NULL)
-       //{
        //       hinfo = &(info->stream[SNDRV_PCM_STREAM_PLAYBACK]);
-       //       if (hinfo != NULL)
-       //              mycodec_dbg(codec, "playback info stream nid 0x%02x rates 0x%08x formats 0x%016llx\n",hinfo->nid,hinfo->rates,hinfo->formats);
-       //       else
-       //              mycodec_dbg(codec, "playback info stream NULL\n");
-       //}
-       //else
-       //       mycodec_dbg(codec, "playback info NULL\n");
 
 
 	// the following code would be the HDA_FIXUP_ACT_PROBE phase
@@ -3320,11 +2702,8 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // and this seems to be what gating/gated jacks seem to be designed for
 
 
-
 	// this is how to fix the format for the streams
 	// dell : /* Fix Sample Rate to 48kHz */
-	//spec->gen.stream_analog_playback = &cs42l83_apple_pcm_analog_playback;
-	//spec->gen.stream_analog_capture = &cs42l83_apple_pcm_analog_capture;
 
 
 	spec->gen.pcm_playback_hook = cs_8409_playback_pcm_hook_cleanup_locked;
@@ -3342,11 +2721,8 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         // such controls
 
 	// del : /* Set initial DMIC volume to -26 dB */
-	//snd_hda_codec_amp_init_stereo(codec, CS8409_CS42L42_DMIC_ADC_PIN_NID,
         //                                      HDA_INPUT, 0, 0xff, 0x19);
-	//snd_hda_gen_add_kctl(&spec->gen, "Headphone Playback Volume",
         //                        &cs42l42_dac_volume_mixer);
-	//snd_hda_gen_add_kctl(&spec->gen, "Mic Capture Volume",
         //                        &cs42l42_adc_volume_mixer);
 
 	if (codec->core.subsystem_id == 0x106b1000 ||
@@ -3364,7 +2740,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 
 
 	// del : /* Disable Unsolicited Response during boot */
-	//cs8409_enable_ur(codec, 0);
 
 
 	snd_hda_codec_set_name(codec, "CS8409/CS42L83");
@@ -3383,7 +2758,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 	cs_8409_dump_callback(codec);
 #endif
 #endif
-
 
 
        err = cs_8409_boot_setup(codec);
@@ -3412,7 +2786,6 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 #endif
 
        myprintk("snd_hda_intel: Post Patching for CS8409 Apple\n");
-       //mycodec_info(codec, "Post Patching for CS8409 Apple\n");
 
        return 0;
 
@@ -3430,58 +2803,5 @@ static int patch_cs8409_apple(struct hda_codec *codec)
 // new function to use "vendor" defined commands to run
 // a specific code
 // has to be here to use functions defined in patch_cirrus_new84.h
-
-static unsigned int
-cs_8409_extended_codec_verb(struct hda_codec *codec, hda_nid_t nid,
-                                int flags,
-                                unsigned int verb, unsigned int parm)
-{
-	//static inline unsigned int cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned int i2c_address,
-	//                                    unsigned int i2c_reg, unsigned int paged)
-	unsigned int retval1 = 0;
-	unsigned int retval2 = 0;
-	unsigned int retval3 = 0;
-	unsigned int retval4 = 0;
-	unsigned int retval = 0;
-
-        myprintk("snd_hda_intel: cs_8409_extended_codec_verb nid 0x%02x flags 0x%x verb 0x%03x parm 0x%04x\n", nid, flags, verb, parm);
-
-	if ((verb & 0x0ff8) == 0xf78)
-	{
-		retval1 = cs_8409_vendor_i2cWrite(codec, 0x64, 0x2d, parm, 0);
-		retval2 = cs_8409_vendor_i2cWrite(codec, 0x62, 0x2d, parm, 0);
-		retval3 = cs_8409_vendor_i2cWrite(codec, 0x74, 0x2d, parm, 0);
-		retval4 = cs_8409_vendor_i2cWrite(codec, 0x72, 0x2d, parm, 0);
-
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb wr ret 1 0x%x\n",retval1);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb wr ret 2 0x%x\n",retval2);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb wr ret 3 0x%x\n",retval3);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb wr ret 4 0x%x\n",retval4);
-	}
-	else if ((verb & 0x0ff8) == 0xff8)
-	{
-		retval1 = cs_8409_vendor_i2cRead(codec, 0x64, 0x2d, 0);
-		retval2 = cs_8409_vendor_i2cRead(codec, 0x62, 0x2d, 0);
-		retval3 = cs_8409_vendor_i2cRead(codec, 0x74, 0x2d, 0);
-		retval4 = cs_8409_vendor_i2cRead(codec, 0x72, 0x2d, 0);
-
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb rd ret 1 0x%x\n",retval1);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb rd ret 2 0x%x\n",retval2);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb rd ret 3 0x%x\n",retval3);
-		myprintk("snd_hda_intel: cs_8409_extended_codec_verb rd ret 4 0x%x\n",retval4);
-	}
-
-
-	retval = retval1;
-
-	return retval;
-}
-
-#ifdef ADD_EXTENDED_VERB
-static void cs_8409_set_extended_codec_verb(void)
-{
-	snd_hda_set_extended_codec_verb(cs_8409_extended_codec_verb);
-}
-#endif
 
 

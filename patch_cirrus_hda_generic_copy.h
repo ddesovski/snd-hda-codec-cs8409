@@ -122,33 +122,20 @@ static int is_input_pin(struct hda_codec *codec, hda_nid_t nid)
 }
 
 
-
 //static int create_in_jack_mode(struct hda_codec *codec, hda_nid_t pin)
-//{
 //	struct hda_gen_spec *spec = codec->spec;
 //	struct snd_kcontrol_new *knew;
-//	char name[SNDRV_CTL_ELEM_ID_NAME_MAXLEN];
-//	unsigned int defcfg;
 //
-//	if (pin == spec->hp_mic_pin)
 //		return 0; /* already done in create_out_jack_mode() */
 //
 //	/* no jack mode for fixed pins */
 //	defcfg = snd_hda_codec_get_pincfg(codec, pin);
-//	if (snd_hda_get_input_pin_attr(defcfg) == INPUT_PIN_ATTR_INT)
-//		return 0;
 //
 //	/* no multiple vref caps? */
-//	if (get_in_jack_num_items(codec, pin) <= 1)
-//		return 0;
 //
 //	get_jack_mode_name(codec, pin, name, sizeof(name));
 //	knew = snd_hda_gen_add_kctl(spec, name, &in_jack_mode_enum);
-//	if (!knew)
-//		return -ENOMEM;
 //	knew->private_value = pin;
-//	return 0;
-//}
 
 
 static void print_nid_path(struct hda_codec *codec,
@@ -258,7 +245,6 @@ static void set_pin_target(struct hda_codec *codec, hda_nid_t pin,
 }
 
 
-
 /* nid, dir and idx */
 #define AMP_VAL_COMPARE_MASK	(0xffff | (1U << 18) | (0x0f << 19))
 
@@ -323,8 +309,6 @@ static bool look_for_mix_leaf_ctls(struct hda_codec *codec, hda_nid_t mix_nid,
 
 	return *mix_val || *mute_val;
 }
-
-
 
 
 /* add dynamic controls from template */

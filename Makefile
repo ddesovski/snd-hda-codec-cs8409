@@ -13,7 +13,7 @@ ccflags-y += -DCS8409_DRV_VERSION='"$(PKG_VER)"'
 # debug build flags
 #ccflags-y += -DCONFIG_SND_DEBUG=1 -DMYSOUNDDEBUGFULL -DAPPLE_PINSENSE_FIXUP -DAPPLE_CODECS -DCONFIG_SND_HDA_RECONFIG=1 -Wno-unused-variable -Wno-unused-function
 # normal build flags
-ccflags-y += -DAPPLE_PINSENSE_FIXUP -DAPPLE_CODECS -DCONFIG_SND_HDA_RECONFIG=1 -Wno-unused-variable -Wno-unused-function
+ccflags-y += -DAPPLE_PINSENSE_FIXUP -DAPPLE_CODECS -DCONFIG_SND_HDA_RECONFIG=1
 
 KVER ?= $(shell uname -r)
 KDIR := /lib/modules/$(KVER)

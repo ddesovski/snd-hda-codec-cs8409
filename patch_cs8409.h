@@ -461,7 +461,6 @@ struct cs8409_spec {
 	int headset_presetup_done;
 
 
-	int use_data;
 
 
 	// this is new item for dealing with headset plugins

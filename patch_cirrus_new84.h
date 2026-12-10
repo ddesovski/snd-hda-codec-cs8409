@@ -2,7 +2,6 @@
 
 // this sets the power state of the AFG node - ie node 0x1
 // this calls hda_sync_power_state
-//hda_set_power_state(codec, AC_PWRST_D0);
 
 // this checks the node has reached the requested power state
 //state = hda_sync_power_state(codec, nid, power_state);
@@ -49,7 +48,6 @@ static unsigned int hda_set_node_power_state_dbg(struct hda_codec *codec, hda_ni
 {
         unsigned int wcaps = get_wcaps(codec, nid);
         unsigned int state = power_state;
-	//unsigned int current_state;
 	if (dbgflg) mycodec_info(codec, "hda_set_node_power_state  nid 0x%02x power %d\n",nid,power_state);
         state = snd_hda_codec_read(codec, nid, 0, AC_VERB_GET_POWER_STATE, 0);
         if (!(state & AC_PWRST_ERROR)) {
@@ -87,23 +85,6 @@ static unsigned int hda_set_node_power_state(struct hda_codec *codec, hda_nid_t 
         return hda_set_node_power_state_dbg(codec, nid, power_state, 0);
 }
 
-static unsigned int hda_set_node_power_state_simple(struct hda_codec *codec, hda_nid_t nid, unsigned int power_state)
-{
-        unsigned int state = power_state;
-	//unsigned int current_state;
-	mycodec_info(codec, "hda_set_node_power_state_simple     power %d\n",power_state);
-        state = snd_hda_codec_read(codec, nid, 0, AC_VERB_GET_POWER_STATE, 0);
-        if (!(state & AC_PWRST_ERROR)) {
-	        if (state != power_state) {
-                        snd_hda_codec_write(codec, nid, 0, AC_VERB_SET_POWER_STATE, power_state);
-	                state = hda_sync_power_state_8409(codec, nid, power_state);
-	        }
-	}
-	mycodec_info(codec, "hda_set_node_power_state_simple end power %d\n",state);
-
-        return state;
-}
-
 
 static void hda_check_power_state(struct hda_codec *codec, hda_nid_t nid, int flagint)
 {
@@ -116,9 +97,8 @@ static void hda_check_power_state(struct hda_codec *codec, hda_nid_t nid, int fl
 // go with Apple way??
 // this always does a get with index 0 initially and terminates with a set to 0 finally
 
-static inline unsigned int cs_8409_vendor_coef_get(struct hda_codec *codec, unsigned int idx)
+static inline unsigned int __cs_8409_vendor_coef_get(struct hda_codec *codec, unsigned int idx)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         unsigned int retval;
         snd_hda_codec_read(codec, CS8409_VENDOR_NID, 0,
                             AC_VERB_GET_COEF_INDEX, 0);
@@ -131,10 +111,9 @@ static inline unsigned int cs_8409_vendor_coef_get(struct hda_codec *codec, unsi
         return retval;
 }
 
-static inline void cs_8409_vendor_coef_set(struct hda_codec *codec, unsigned int idx,
+static inline void __cs_8409_vendor_coef_set(struct hda_codec *codec, unsigned int idx,
                                       unsigned int coef)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         snd_hda_codec_read(codec, CS8409_VENDOR_NID, 0,
                             AC_VERB_GET_COEF_INDEX, 0);
         snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0,
@@ -143,14 +122,11 @@ static inline void cs_8409_vendor_coef_set(struct hda_codec *codec, unsigned int
                             AC_VERB_SET_PROC_COEF, coef);
         snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0,
                             AC_VERB_SET_COEF_INDEX, 0);
-        // appears to return 0
 }
 
-static inline unsigned int cs_8409_vendor_coef_set_mask(struct hda_codec *codec, unsigned int idx,
+static inline unsigned int __cs_8409_vendor_coef_set_mask(struct hda_codec *codec, unsigned int idx,
                                       unsigned int coef, unsigned int mask, unsigned int srcval, int srcidx)
 {
-        // for the moment hackily add srcidx argument while debugging
-        struct cs8409_apple_spec *spec = codec->spec;
         unsigned int retval;
         unsigned int mask_coef;
         snd_hda_codec_read(codec, CS8409_VENDOR_NID, 0,
@@ -170,15 +146,63 @@ static inline unsigned int cs_8409_vendor_coef_set_mask(struct hda_codec *codec,
                         myprintk_dbg("snd_hda_intel: cs_8409_vendor_coef_set_mask 0x%04x 0x%04x: 0x%04x (0x%04x 0x%04x 0x%04x) %d",idx,coef,mask_coef,retval,coef,mask,srcidx);
         }
 	else
-                //if (mask != 0xffff)
                 myprintk_dbg("snd_hda_intel: cs_8409_vendor_coef_set_mask 0x%04x 0x%04x: 0x%04x (0x%04x 0x%04x 0x%04x) %d",idx,coef,mask_coef,retval,coef,mask,srcidx);
         snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0,
                             AC_VERB_SET_PROC_COEF, mask_coef);
         snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0,
                             AC_VERB_SET_COEF_INDEX, 0);
-        // appears to return 0
-        // lets return the read value for checking
         return retval;
+}
+
+static inline unsigned int cs_8409_vendor_coef_get(struct hda_codec *codec, unsigned int idx)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+        struct cs8409_apple_spec *spec = codec->spec;
+        unsigned int retval;
+
+        mutex_lock(&spec->i2c_mux);
+        retval = __cs_8409_vendor_coef_get(codec, idx);
+        mutex_unlock(&spec->i2c_mux);
+        return retval;
+#else
+        return __cs_8409_vendor_coef_get(codec, idx);
+#endif
+}
+
+static inline void cs_8409_vendor_coef_set(struct hda_codec *codec, unsigned int idx,
+                                      unsigned int coef)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+        struct cs8409_apple_spec *spec = codec->spec;
+
+        mutex_lock(&spec->i2c_mux);
+        if (idx == 0x0000)
+                coef = (coef & ~0x0008U) | (spec->i2c_clck_enabled ? 0x0008U : 0);
+        __cs_8409_vendor_coef_set(codec, idx, coef);
+        mutex_unlock(&spec->i2c_mux);
+#else
+        __cs_8409_vendor_coef_set(codec, idx, coef);
+#endif
+}
+
+static inline unsigned int cs_8409_vendor_coef_set_mask(struct hda_codec *codec, unsigned int idx,
+                                      unsigned int coef, unsigned int mask, unsigned int srcval, int srcidx)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+        struct cs8409_apple_spec *spec = codec->spec;
+        unsigned int retval;
+
+        mutex_lock(&spec->i2c_mux);
+        if (idx == 0x0000) {
+                mask |= 0x0008U;
+                coef = (coef & ~0x0008U) | (spec->i2c_clck_enabled ? 0x0008U : 0);
+        }
+        retval = __cs_8409_vendor_coef_set_mask(codec, idx, coef, mask, srcval, srcidx);
+        mutex_unlock(&spec->i2c_mux);
+        return retval;
+#else
+        return __cs_8409_vendor_coef_set_mask(codec, idx, coef, mask, srcval, srcidx);
+#endif
 }
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
@@ -188,13 +212,12 @@ static inline void cs_8409_vendor_enableI2Cclock(struct hda_codec *codec, unsign
         unsigned int retval = 0;
         unsigned int newval = 0;
 
-	// note that apple returns the status value with data value in returned parameter 
+	// note that apple returns the status value with data value in returned parameter
 	// snd_hda_codec_read just returns value - not sure what happens about errors
 	// looks as tho its assumed -1 is not a valid return value
 	// ah yes - because max val is 16 bit quantity
 
 	retval = cs_8409_vendor_coef_get(codec, 0x0);
-	//if (retval == -1)
 
 	if (retval == -1)
 		return;
@@ -237,17 +260,17 @@ static unsigned int __cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned i
 #endif
 
 
-	cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
+	__cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
 
 	if (paged)
 	{
 		unsigned int retval1;
 
-		cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg >> 8);
+		__cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg >> 8);
 
 		rdcnt = -8;
 sleep1:
-		retval1 = cs_8409_vendor_coef_get(codec, 0x5c);
+		retval1 = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 		if (retval1 != -1)
 		{
@@ -273,16 +296,13 @@ sleep1:
 	// Apple is using short ints so likely automasked
 	i2c_reg_data = (i2c_reg << 8) & 0x0ffff;
 
-	cs_8409_vendor_coef_set(codec, 0x5e, i2c_reg_data);
-	//if (retval == -1)
+	__cs_8409_vendor_coef_set(codec, 0x5e, i2c_reg_data);
 
-	retval = cs_8409_vendor_coef_get(codec, 0x5c);
-	//if (retval == -1)
+	retval = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 	rdcnt = -8;
 sleep2:
-	retval = cs_8409_vendor_coef_get(codec, 0x5c);
-	//if (retval == -1)
+	retval = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 	if (retval != -1)
 	{
@@ -302,8 +322,7 @@ sleep2:
 	// well thats interesting - looks as though the 16 bit return
 	// has the register in bits 15-8 and the data in 7-0
 	// probably should mask the data out
-	retval = cs_8409_vendor_coef_get(codec, 0x5e);
-	//if (retval == -1)
+	retval = __cs_8409_vendor_coef_get(codec, 0x5e);
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
 	cs_8409_vendor_enableI2Cclock(codec, 0x0);
@@ -312,7 +331,6 @@ sleep2:
 
         myprintk_dbg("snd_hda_intel: i2cRead 0x%04x 0x%04x:  0x%04x end",i2c_address,i2c_reg,retval);
 
-	//hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
 	// exit on error
 
 	return retval;
@@ -359,19 +377,19 @@ static unsigned int __cs_8409_vendor_i2cWrite(struct hda_codec *codec, unsigned 
 #endif
 
 
-	cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
+	__cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
 
 	if (paged)
 	{
 		unsigned int retval1;
 
-		cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg >> 8);
+		__cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg >> 8);
 
-		retval1 = cs_8409_vendor_coef_get(codec, 0x5c);
+		retval1 = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 		rdcnt = -8;
 sleep1:
-		retval1 = cs_8409_vendor_coef_get(codec, 0x5c);
+		retval1 = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 		if (retval1 != -1)
 		{
@@ -396,17 +414,14 @@ sleep1:
 	// mask here or in cs_8409_vendor_coef_set?
 	i2c_reg_data = ((i2c_reg << 8) & 0x0ff00) | ( i2c_data & 0x0ff);
 
-	cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg_data);
-	//if (retval == -1)
+	__cs_8409_vendor_coef_set(codec, 0x5d, i2c_reg_data);
 
 
-	retval = cs_8409_vendor_coef_get(codec, 0x5c);
-	//if (retval == -1)
+	retval = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 	rdcnt = -8;
 sleep2:
-	retval = cs_8409_vendor_coef_get(codec, 0x5c);
-	//if (retval == -1)
+	retval = __cs_8409_vendor_coef_get(codec, 0x5c);
 
 	if (retval != -1)
 	{
@@ -430,7 +445,6 @@ sleep2:
 
         myprintk_dbg("snd_hda_intel: i2cWrite 0x%04x 0x%04x: 0x%04x %d end",i2c_address,i2c_reg,i2c_data,paged);
 
-	//hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
 	// exit on error
 
 	return retval;
@@ -487,8 +501,6 @@ static unsigned int cs_8409_vendor_i2cWriteMask(struct hda_codec *codec, unsigne
 // there is command to do a sequence of these
 // snd_hda_sequence_write
 static const struct hda_verb cs8409_init_verbs[] = {
-        //{0x01, AC_VERB_SET_POWER_STATE, 0x00}, /* AFG: D0 */
-        //{0x24, AC_VERB_SET_PROC_STATE, 0x01},  /* VPW: processing on */
         {} /* terminator */
 };
 
@@ -522,8 +534,6 @@ static void snd_hda_coef_item(struct hda_codec *codec, u16 write_flag, hda_nid_t
 		{
                         if (srcidx > 0)
                                 codec_dbg(codec, "command BAD mask return value at %d: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",srcidx,retreadval,retdata,nid,idx,param);
-                        //else
-                        //        codec_dbg(codec, "command BAD mask return value: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",retreadval,retdata,nid,idx,param);
 		}
 	}
         else if (write_flag == 1)
@@ -535,8 +545,6 @@ static void snd_hda_coef_item(struct hda_codec *codec, u16 write_flag, hda_nid_t
 		{
                         if (srcidx > 0)
                                 codec_dbg(codec, "command BAD      return value at %d: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",srcidx,retval,retdata,nid,idx,param);
-                        //else
-                        //        codec_dbg(codec, "command BAD      return value: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",retval,retdata,nid,idx,param);
 		}
 	}
 }
@@ -557,8 +565,6 @@ static int snd_hda_coef_item_check(struct hda_codec *codec, u16 write_flag, hda_
 		{
                         if (srcidx > 0)
                                 codec_dbg(codec, "command BAD      return value at %d: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",srcidx,retval1,retdata,nid,idx,param);
-                        //else
-                        //        codec_dbg(codec, "command BAD      return value: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",retval1,retdata,nid,idx,param);
 		}
                 retval = retval1;
         }
@@ -568,7 +574,6 @@ static int snd_hda_coef_item_check(struct hda_codec *codec, u16 write_flag, hda_
 
 static void snd_hda_coef_item_masked(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 mask, u32 retdata, u32 srcval, int srcidx)
 {
-        //int retval = 0;
         if (write_flag != 2)
                 codec_dbg(codec, "command BAD usage of snd_hda_coef_item_masked %d\n", write_flag);
 	else
@@ -578,22 +583,10 @@ static void snd_hda_coef_item_masked(struct hda_codec *codec, u16 write_flag, hd
 		{
                         if (srcidx > 0)
                                 codec_dbg(codec, "command BAD mask return value at %d: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",srcidx,retreadval,retdata,nid,idx,param);
-                        //else
-                        //        codec_dbg(codec, "command BAD mask return value: 0x%08x 0x%08x (0x%02x, 0x%04x, 0x%04x)\n",retreadval,retdata,nid,idx,param);
 		}
 	}
-        //return retval;
 }
 
-static void snd_hda_coef_sequence(struct hda_codec *codec, const struct hda_coef *seq, char *prtstr)
-{
-	mycodec_info(codec, "start snd_hda_coef_sequence %s\n",prtstr);
-        for (; seq->nid; seq++)
-        {
-		snd_hda_coef_item(codec, seq->write, seq->nid, seq->idx, seq->param, seq->retdata, seq->srcidx);
-        }
-	mycodec_info(codec, "end   snd_hda_coef_sequence %s\n",prtstr);
-}
 
 static inline unsigned int snd_hda_codec_read_check(struct hda_codec *codec, hda_nid_t nid, int flags, unsigned int verb, unsigned int parm, unsigned int check_val, int srcidx)
 {
@@ -616,42 +609,10 @@ static void snd_hda_double_reset(struct hda_codec *codec)
 	// still not clear if this does anything
 	snd_hda_codec_write(codec, codec->core.afg, 0, 0xfff, 0);
 	// so far the double reset seems to give bad results - lots of registers dont compare
-	//snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_CODEC_RESET, 0);
 	msleep(1);
 	// apparently should use usleep_range for a few ms
-	//usleep_range(1000,2000);
-	//snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_CODEC_RESET, 0);
 }
 
-
-static void clear_pins(struct hda_codec *codec)
-{
-	//struct cs8409_apple_spec *spec = codec->spec;
-        hda_nid_t nid;
-
-	mycodec_info(codec, "start clear_pins\n");
-
-        for_each_hda_codec_node(nid, codec)
-                if (get_wcaps_type(get_wcaps(codec, nid)) == AC_WID_PIN) {
-                	/* use read here for syncing after issuing each verb */
-                	snd_hda_codec_read(codec, nid, 0, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
-                }
-	mycodec_info(codec, "end   clear_pins\n");
-}
-
-
-static void read_coefs_all_loop(struct hda_codec *codec)
-{
-	//struct cs8409_apple_spec *spec = codec->spec;
-	int idx;
-	mycodec_info(codec, "start read_coefs_all\n");
-	for (idx = 0; idx < 130; idx++)
-		{
-		int retval = cs_8409_vendor_coef_get(codec, idx);
-		mycodec_info(codec,"snd_hda_intel: read_coefs_all 0x%02x:  0x%08x\n",idx,retval);
-		}
-	mycodec_info(codec, "end   read_coefs_all\n");
-}
 
 // this is very hacky but until get more understanding of what we can do with the 8409 setup
 // re-define these from hda_codec.c here
@@ -741,49 +702,6 @@ static void cs_8409_dump_stream_format(struct hda_codec *codec, hda_nid_t nid)
                 mycodec_dbg(codec, "cs_8409_dump_stream_format: NID=0x%x, codec cached values: NULL\n", nid);
 }
 
-static void cs_8409_reset_stream_format(struct hda_codec *codec, hda_nid_t nid, int format, int doreset)
-{
-        // note that this routine is currently not used
-
-        // this resets the cached stream format so that next
-        // stream setup will actually rewrite the stream format and stream id
-        // or if doreset set it will perform the stream update now
-        // also allow for only updating the stream format and not stream id
-
-        // NOTE we now save the stream format in our local cache as the hda_codec cache
-        //      is cleared at end of the prepare stage and we want to store it more permanently
-        //      really only the stream id is variable
-
-        struct hda_cvt_setup *p = NULL;
-        struct hda_cvt_setup_apple *papl = NULL;
-        u32 stream_tag_sv;
-        int channel_id_sv;
-        int format_id_sv;
-
-        // problem - the get_hda_cvt_setup function is local to hda_codec - so need our own copy above
-
-        papl = get_hda_cvt_setup_apple_8409(codec, nid);
-
-        stream_tag_sv = papl->stream_tag;
-        channel_id_sv = papl->channel_id;
-        format_id_sv = papl->format_id;
-
-	mycodec_info(codec, "cs_8409_reset_stream_format RESET for nid 0x%02x: 0x%08x id 0x%08x chan 0x%08x\n", nid, format_id_sv, stream_tag_sv, channel_id_sv);
-
-        // snd_hda_codec_setup_stream uses a caching system so only sends verbs when a change occurs
-        // we want to force a send here so need to clear the cached data
-
-        p = get_hda_cvt_setup_8409(codec, nid);
-
-        p->stream_tag = 0;
-        p->channel_id = 0;
-	if (format)
-                p->format_id = 0;
-
-        if (doreset)
-                snd_hda_codec_setup_stream(codec, nid, stream_tag_sv, channel_id_sv, format_id_sv);
-
-}
 
 // so what do I want this to do
 // the stream format will be stored in the hda_cvt_setup (at what stage is this valid??)
@@ -809,9 +727,6 @@ static void cs_8409_reset_stream_format(struct hda_codec *codec, hda_nid_t nid, 
 static void cs_8409_save_and_clear_stream_format(struct hda_codec *codec, hda_nid_t nid, struct hda_cvt_setup *savep)
 {
         struct hda_cvt_setup *p = NULL;
-        u32 stream_tag_sv;
-        int channel_id_sv;
-        int format_id_sv;
 
         mycodec_dbg(codec, "cs_8409_save_and_clear_stream_format nid 0x%02x\n", nid);
 
@@ -864,7 +779,6 @@ static void cs_8409_really_update_stream_format(struct hda_codec *codec, hda_nid
         int format_id_sv = 0;
 
         mycodec_dbg(codec, "cs_8409_really_update_stream_format nid 0x%02x updfmt %d updstrmid %d nchnlid %d\n", nid, update_format_id, update_stream_id, new_channel_id);
-        //dump_stack();
 
         // so here we take our local cached format and save locally, clear out the cached values
         // then call snd_hda_codec_setup_stream with the cached values
@@ -915,34 +829,6 @@ static void cs_8409_really_update_stream_format(struct hda_codec *codec, hda_nid
 }
 
 // remove function from compile so get error when building if use it
-#if 0
-static void cs_8409_setup_stream_format(struct hda_codec *codec, hda_nid_t nid, unsigned int stream_tag, unsigned int format)
-{
-        struct hda_cvt_setup *p = NULL;
-
-        // NOTE - this function should no longer be used
-
-        mycodec_dbg(codec, "cs_8409_setup_stream_format nid 0x%02x\n",nid);
-
-        cs_8409_dump_stream_format(codec, nid);
-
-        // this functions sets up the cached stream - get_hda_cvt_setup_8409 creates a struct if not yet defined
-        // NOTA BENE we do not do the update here - we are relying that this will be done by a call to
-        // cs_8409_really_update_stream_format now we have set the format correctly
-
-        p = get_hda_cvt_setup_8409(codec, nid);
-
-        // NOTA BENE - we do not set the channel id here - this will be done by cs_8409_really_update_stream_format
-
-        p->stream_tag = stream_tag;
-        p->channel_id = 0;
-        p->format_id = format;
-
-        cs_8409_dump_stream_format(codec, nid);
-
-        mycodec_dbg(codec, "end cs_8409_setup_stream_format\n");
-}
-#endif
 
 static void cs_8409_store_stream_format(struct hda_codec *codec, hda_nid_t nid, unsigned int stream_tag, unsigned int format)
 {
@@ -975,10 +861,7 @@ static void cs_8409_store_stream_format(struct hda_codec *codec, hda_nid_t nid, 
 }
 
 
-//int snd_hda_get_path_idx(struct hda_codec *codec, struct nid_path *path);
-
 //static struct nid_path *get_input_path(struct hda_codec *codec, int adc_idx, int imux_idx)
-//	return snd_hda_get_path_from_idx(codec, spec->input_paths[imux_idx][adc_idx]);
 
 // modified from init_input_src to switch the inputs on headset plugin/unplug events
 static void switch_input_src(struct hda_codec *codec)
@@ -1000,10 +883,8 @@ static void switch_input_src(struct hda_codec *codec)
 	                path = snd_hda_get_path_from_idx(codec, spec->input_paths[i][c]);
 			if (path) {
 				int in;
-				bool active = path->active;
 				mycodec_dbg(codec, "switch_input_src path active %d\n",active);
 				for (in = path->depth - 1; in >= 0; in--) {
-					hda_nid_t tnid = path->path[in];
 					mycodec_dbg(codec, "switch_input_src path nid %d: 0x%02x\n",in,tnid);
 				}
 				if (path->active) {
@@ -1024,80 +905,8 @@ static void switch_input_src(struct hda_codec *codec)
 }
 
 
-
-
 static int read_gpio_status_check(struct hda_codec *codec);
 
-#ifdef USE_DATA
-
-#include "patch_cirrus_data84.h"
-
-#include "patch_cirrus_plugin.h"
-
-#include "patch_cirrus_headplay.h"
-
-#include "patch_cirrus_unplug.h"
-
-#include "patch_cirrus_plugin3.h"
-
-#include "patch_cirrus_plugin23.h"
-
-#include "patch_cirrus_mb141_data84.h"
-
-#else
-
-// error definitions
-static void cs_8409_external_device_unsolicited_response_data(struct hda_codec *codec, unsigned int res)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-static void cs_8409_boot_setup_data(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-static void cs_8409_play_data(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-//static void cs_8409_play_real(struct hda_codec *codec);
-
-static void cs_8409_playstop_data(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-//static void cs_8409_playstop_real(struct hda_codec *codec);
-
-static void cs_8409_headplay_data(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-//static void cs_8409_headplay_real(struct hda_codec *codec);
-
-static void cs_8409_headplaystop_data(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-//static void cs_8409_headplaystop_real(struct hda_codec *codec);
-
-
-static void cs_8409_boot_setup_data_ssm3(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-static void cs_8409_play_data_ssm3(struct hda_codec *codec)
-{
-	dev_err(hda_codec_dev(codec), "ERROR - to use data functions need to define USE_DATA\n");
-}
-
-
-#endif
 
 #include "patch_cirrus_boot84.h"
 
@@ -1107,7 +916,6 @@ static void cs_8409_play_data_ssm3(struct hda_codec *codec)
 
 // only needed if wish to test the version using the mb141 logs
 // cs_8409_boot_setup_real now supposed to do both machines
-//#include "patch_cirrus_mb141_real84.h"
 
 
 // macbook pro subsystem ids
@@ -1122,7 +930,6 @@ static void cs_8409_play_data_ssm3(struct hda_codec *codec)
 // 19,1 0x106b1000
 
 
-static int cs_8409_data_config(struct hda_codec *codec);
 static int cs_8409_real_config(struct hda_codec *codec);
 
 
@@ -1142,38 +949,27 @@ static int cs_8409_boot_setup(struct hda_codec *codec)
         // a codec vendor id (16 bits) and a subvendor id (8 bits) plus an assembly id
         // so here the codec vendor is 0x106b, the subvendor id is 0x39 and the assembly id is 0x00
         if (codec->core.subsystem_id == 0x106b3900) {
-                if (spec->use_data) {
-                        myprintk("snd_hda_intel: cs_8409_boot_setup pre cs_8409_data_config\n");
 
-                        err = cs_8409_data_config(codec);
-
-                        myprintk("snd_hda_intel: cs_8409_boot_setup post cs_8409_data_config\n");
-                } else {
                         myprintk("snd_hda_intel: cs_8409_boot_setup pre cs_8409_real_config\n");
 
                         err = cs_8409_real_config(codec);
 
                         myprintk("snd_hda_intel: cs_8409_boot_setup post cs_8409_real_config\n");
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600) {
-                if (spec->use_data) {
-                        cs_8409_boot_setup_data_ssm3(codec);
-		} else {
+
                         myprintk("snd_hda_intel: cs_8409_boot_setup pre cs_8409_real_config\n");
-                        //cs_8409_boot_setup_real_ssm3(codec);
                         err = cs_8409_real_config(codec);
-                }
+
         }
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        printk("snd_hda_intel: cs_8409_boot_setup pre data not implemented for subsystem id 0x%08x",codec->core.subsystem_id);
-		} else {
+
                         err = cs_8409_real_config(codec);
-		}
+
         }
         else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
                 err = -1;
         }
 
@@ -1182,68 +978,48 @@ static int cs_8409_boot_setup(struct hda_codec *codec)
 
 static void cs_8409_play_setup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         myprintk_dbg("snd_hda_intel: cs_8409_play_setup\n");
         if (codec->core.subsystem_id == 0x106b3900) {
-		if (spec->use_data) {
-                        //cs_8409_unmute_data(codec);
-                        //cs_8409_volup_data(codec);
-                        cs_8409_play_data(codec);
-		} else {
+
 		        cs_8409_play_real(codec);
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600) {
-		if (spec->use_data) {
-                        cs_8409_play_data_ssm3(codec);
-		} else {
-                        //cs_8409_play_real_ssm3(codec);
+
 		        cs_8409_play_real(codec);
-		}
+
 	}
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        printk("snd_hda_intel: cs_8409_play_setup data not implemented for subsystem id 0x%08x",codec->core.subsystem_id);
-		} else {
+
 		        cs_8409_play_real(codec);
-		}
+
         }
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 }
 
-//static void cs_8409_playstop_data_ssm3(struct hda_codec *codec);
-//static void cs_8409_playstop_real_ssm3(struct hda_codec *codec);
 
 static void cs_8409_play_cleanup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         myprintk_dbg("snd_hda_intel: cs_8409_play_cleanup\n");
         if (codec->core.subsystem_id == 0x106b3900) {
-		if (spec->use_data) {
-			cs_8409_playstop_data(codec);
-		} else {
+
 			cs_8409_playstop_real(codec);
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600) {
-		if (spec->use_data) {
-			//cs_8409_playstop_data_ssm3(codec);
-		} else {
-			//cs_8409_playstop_real_ssm3(codec);
+
 			cs_8409_playstop_real(codec);
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-			printk("snd_hda_intel: cs_8409_play_cleanup data not implemented for subsystem id 0x%08x",codec->core.subsystem_id);
-		} else {
+
 			cs_8409_playstop_real(codec);
-		}
+
         }
 	else {
-		printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+		codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
 }
@@ -1254,36 +1030,28 @@ static void cs_8409_play_cleanup(struct hda_codec *codec)
 
 static void cs_8409_capture_setup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
                 || codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        //cs_8409_capture_data(codec);
-		} else {
-                        //cs_8409_capture_real(codec);
+
 		        cs_8409_capture_real(codec);
-		}
+
 	}
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 }
 
 
 static void cs_8409_capture_cleanup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
                 || codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                       //cs_8409_capturestop_data(codec);
-		} else {
-                       //cs_8409_capturestop_real(codec);
+
                        cs_8409_capturestop_real(codec);
-                }
+
 	}
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
 }
@@ -1371,9 +1139,6 @@ static void cs_8409_cs42l83_unsolicited_response_finalize(struct hda_codec *code
 {
 	struct cs8409_apple_spec *spec = codec->spec;
 
-	if (spec->use_data)
-		cs_8409_external_device_unsolicited_response_data(codec, res);
-	else
 	{
 		if (spec->headset_phase == 0)
 		{
@@ -1383,101 +1148,60 @@ static void cs_8409_cs42l83_unsolicited_response_finalize(struct hda_codec *code
 
 
 		// note the data version will only play thro the headphones for a single time
-		//cs_8409_external_device_unsolicited_response_data(codec, res);
 		cs_8409_external_device_unsolicited_response(codec, 0, 1);
 	}
 }
 
 
-static void cs_8409_headset_mike_setup_nouse(struct hda_codec *codec)
-{
-        struct cs8409_apple_spec *spec = codec->spec;
-
-        cs_8409_intmike_linein_disable(codec);
-
-	cs_8409_headset_mike_streaming_preplay(codec, 1);
-	cs_8409_headset_mike_buttons_enable(codec);
-}
-
-
 static void cs_8409_headplay_setup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3900) {
-		if (spec->use_data) {
-                        cs_8409_headplay_data(codec);
-		} else {
+
 		        cs_8409_headplay_real(codec);
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600) {
-		if (spec->use_data) {
-                        //cs_8409_play_data_ssm3(codec);
-		} else {
-                        //cs_8409_play_real_ssm3(codec);
+
 		        cs_8409_headplay_real(codec);
-		}
+
 	}
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        printk("snd_hda_intel: cs_8409_headplay_setup data not implemented for subsystem id 0x%08x",codec->core.subsystem_id);
-		} else {
+
                         cs_8409_headplay_real(codec);
-		}
+
         }
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
         // decided this needs moving till all stream setup verbs done
-        //spec->block_unsol = 0;
 
-        //if (!list_empty(&spec->unsol_list))
-        //{
-        //        codec_info(codec, "cs_8409_headplay_setup - performing UNSOL responses\n");
-        //        cs_8409_perform_external_device_unsolicited_responses(codec);
-        //}
 }
 
 
 static void cs_8409_headplay_cleanup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3900) {
-		if (spec->use_data) {
-                        cs_8409_headplaystop_data(codec);
-		} else {
-                        //cs_8409_headplaystop_data(codec);
+
 		        cs_8409_headplaystop_real(codec);
-                }
+
 	}
         else if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600) {
-		if (spec->use_data) {
-                        //cs_8409_play_data_ssm3(codec);
-		} else {
-                        //cs_8409_play_real_ssm3(codec);
+
 		        cs_8409_headplaystop_real(codec);
-		}
+
 	}
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        printk("snd_hda_intel: cs_8409_headplay_cleanup data not implemented for subsystem id 0x%08x",codec->core.subsystem_id);
-		} else {
+
                         cs_8409_headplaystop_real(codec);
-		}
+
         }
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
         // decided this needs moving till all stream cleanup verbs done
-        //spec->block_unsol = 0;
 
-        //if (!list_empty(&spec->unsol_list))
-        //{
-        //        codec_info(codec, "cs_8409_headplay_cleanup - performing UNSOL responses\n");
-        //        cs_8409_perform_external_device_unsolicited_responses(codec);
-        //}
 }
 
 
@@ -1486,54 +1210,35 @@ static void cs_8409_headplay_cleanup(struct hda_codec *codec)
 
 static void cs_8409_headcapture_setup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
                 || codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        //cs_8409_headcapture_data(codec);
-		} else {
+
 		        cs_8409_headcapture_real(codec);
-                }
+
 	}
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
         // decided this needs moving till all stream setup verbs done
-        //spec->block_unsol = 0;
 
-        //if (!list_empty(&spec->unsol_list))
-        //{
-        //        codec_info(codec, "cs_8409_headcapture_setup - performing UNSOL responses\n");
-        //        cs_8409_perform_external_device_unsolicited_responses(codec);
-        //}
 }
 
 
 static void cs_8409_headcapture_cleanup(struct hda_codec *codec)
 {
-        struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
                 || codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
-		if (spec->use_data) {
-                        //cs_8409_capturestop_data(codec);
-		} else {
-                        //cs_8409_capturestop_real(codec);
+
 		        cs_8409_headcapturestop_real(codec);
-		}
+
 	}
 	else {
-                printk("snd_hda_intel: UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
+                codec_warn(codec, "UNKNOWN subsystem id 0x%08x\n",codec->core.subsystem_id);
 	}
 
         // decided this needs moving till all stream cleanup verbs done
-        //spec->block_unsol = 0;
 
-        //if (!list_empty(&spec->unsol_list))
-        //{
-        //        codec_info(codec, "cs_8409_headcapturestop_cleanup - performing UNSOL responses\n");
-        //        cs_8409_perform_external_device_unsolicited_responses(codec);
-        //}
 }
 
 
@@ -1554,21 +1259,16 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 		spec->play_init_count++;
 		myprintk("snd_hda_intel: command cs_8409_pcm_playback_pre_prepare_hook HOOK PREPARE init %d %d last %lld cur %lld",spec->play_init,spec->play_init_count,spec->last_play_time.tv_sec,curtim.tv_sec);
 		if (1) {
-			struct hda_cvt_setup_apple *p = NULL;
-			//int power_chk = 0;
 
 			// in the new way we set the stream up here using the passed data
 			// - this does not actually update the stream format here but sets the cached parameters
 			// so the cs_8409_really_update_stream_format will cause the updates to occur
                         // note we explicitly set the channel id - dont see another way yet
 
-                        //cs_8409_setup_stream_format(codec, 0x02, stream_tag, format);
                         cs_8409_store_stream_format(codec, 0x02, stream_tag, format);
 
-                        //cs_8409_setup_stream_format(codec, 0x03, stream_tag, format);
                         cs_8409_store_stream_format(codec, 0x03, stream_tag, format);
 
-                        //cs_8409_setup_stream_format(codec, 0x0a, stream_tag, format);
                         cs_8409_store_stream_format(codec, 0x0a, stream_tag, format);
 
                         // save number of actual stream channels
@@ -1601,11 +1301,6 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 						spec->headset_play_format_setup_needed = 0;
 					}
 					// we only setup capturing if we are actually doing capturing
-					//if (spec->headset_capture_format_setup_needed)
-					//{
-					//	cs_8409_headcapture_setup(codec);
-					//	spec->headset_capture_format_setup_needed = 0;
-					//}
 				}
 				else
 				{
@@ -1637,17 +1332,22 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 			// so when snd_hda_multi_out_analog_prepare is called after this routine it should do nothing
 			// as we will have cached and set the right format now
 
-                        //cs_8409_reset_stream_format(codec, 0x02, 1, 0);
-
-                        //cs_8409_reset_stream_format(codec, 0x03, 1, 0);
-
-                        //cs_8409_reset_stream_format(codec, 0x0a, 1, 0);
-
 
 			spec->playing = 0;
 
 
 			spec->play_init = 1;
+		} else {
+			/* Keep HDA converter stream tag/format/channel mapping synced
+			 * across repeated prepare calls (e.g. XRUN recovery) without
+			 * re-running heavy I2C amp initialization. */
+			if (spec->jack_present) {
+				cs_8409_really_update_stream_format(codec, 0x0a, 1, 2, 0);
+			} else {
+				cs_8409_really_update_stream_format(codec, 0x02, 1, 2, 0);
+				cs_8409_really_update_stream_format(codec, 0x03, 1, 2,
+								    (spec->stream_channels == 2) ? 0 : 2);
+			}
 		}
 	}
 }
@@ -1656,7 +1356,11 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 static void cs_8409_playback_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_codec *codec, struct snd_pcm_substream *substream, int action)
 {
 
-	struct cs8409_apple_spec *spec = codec->spec;
+	struct cs8409_apple_spec *spec;
+
+	if (WARN_ON_ONCE(!codec))
+		return;
+	spec = codec->spec;
 
 	// so finally getting a handle on ordering here
 	// we need to do the OSX setup in the OPEN section
@@ -1687,9 +1391,7 @@ static void cs_8409_playback_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_c
 		getnstimeofday(&curtim);
 #endif
 		myprintk("snd_hda_intel: command cs_8409_playback_pcm_hook HOOK PREPARE init %d last %lld cur %lld",spec->play_init,spec->last_play_time.tv_sec,curtim.tv_sec);
-		//int power_chk = 0;
 		//power_chk = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_POWER_STATE, 0);
-		//myprintk("snd_hda_intel: command cs_8409_playback_pcm_hook power check 0x01 2 %d", power_chk);
 		// this is where we need to finally unset the block_unsol
 		// - which also means this is where we should check for unsolicited responses
 		spec->block_unsol = 0;
@@ -1753,7 +1455,6 @@ static void cs_8409_pcm_capture_pre_prepare_hook(struct hda_pcm_stream *hinfo, s
 		myprintk("snd_hda_intel: command cs_8409_pcm_capture_pre_prepare_hook HOOK PREPARE init %d %d",spec->capture_init,spec->capture_init_count);
 
 		// I think this is the same for intmike or headset mike
-		//cs_8409_setup_stream_format(codec, hinfo->nid, stream_tag, format);
 		cs_8409_store_stream_format(codec, nid, stream_tag, format);
 
 		if (spec->capture_init_count == 1) {
@@ -1797,31 +1498,14 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 
         myprintk_dbg("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init called");
 
-        //dump_stack();
 
         myprintk_dbg("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init post stack");
 
-        // - so this seems to be the critical issue - this can apparently be called with a NULL codec!!!
-        // only thing to do seems to be to return!!
-        if (codec == NULL) {
-                struct hda_codec *badptr = NULL;
-                printk("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init  - CODEC NULL");
-                // so if we are here it looks as tho we have been called from call_hp_automute
-                // - in which the codec is the 1st arg
-                badptr = (struct hda_codec *) hinfo;
-                spec = badptr->spec;
-                printk("snd_hda_intel: cs_8409_capture_pcm_hook -  pcm_playback_hook %p", spec->gen.pcm_playback_hook);
-                printk("snd_hda_intel: cs_8409_capture_pcm_hook -   pcm_capture_hook %p", spec->gen.pcm_capture_hook);
-                printk("snd_hda_intel: cs_8409_capture_pcm_hook -   hp_automute_hook %p", spec->gen.hp_automute_hook);
-                printk("snd_hda_intel: cs_8409_capture_pcm_hook - line_automute_hook %p", spec->gen.line_automute_hook);
-                printk("snd_hda_intel: cs_8409_capture_pcm_hook - line_automute_hook %p", spec->gen.mic_autoswitch_hook);
-                printk("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init  - CODEC NULL exit");
+        if (WARN_ON_ONCE(!codec))
                 return;
-        }
-        else
-                myprintk_dbg("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init  - CODEC NOT NULL");
 
-        //dump_stack();
+        myprintk_dbg("snd_hda_intel: command cs_8409_capture_pcm_hook HOOK init  - CODEC NOT NULL");
+
 
         spec = codec->spec;
 
@@ -1900,43 +1584,8 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 
 
 // this version runs all explicit commands as logged on OSX
-static int cs_8409_data_config(struct hda_codec *codec)
-{
-	//struct cs8409_apple_spec *spec = codec->spec;
-	//hda_nid_t beep_nid = spec->beep_nid;
-
-	unsigned int tmpstate1 = -1;
-	unsigned int tmpstate2 = -1;
-	unsigned int tmpstate3 = -1;
-	unsigned int tmpstate4 = -1;
-
-	myprintk("snd_hda_intel: cs8409_data_config");
-
-
-	cs_8409_boot_setup_data(codec);
-
-
-	// check what power state of these nodes is - Apple does not do this
-	tmpstate1 = hda_sync_power_state_8409(codec, 0x48, AC_PWRST_D0);
-	tmpstate2 = hda_sync_power_state_8409(codec, 0x49, AC_PWRST_D0);
-	tmpstate3 = hda_sync_power_state_8409(codec, 0x4a, AC_PWRST_D0);
-	tmpstate4 = hda_sync_power_state_8409(codec, 0x4b, AC_PWRST_D0);
-
-	myprintk("snd_hda_intel: cs8409_data_config power 0x48 %d 0x49 %d 0x4a %d 0x4b %d\n",tmpstate1,tmpstate2,tmpstate3,tmpstate4);
-
-
-	myprintk("snd_hda_intel: cs8409_data_config end");
-
-	return 0;
-}
-
-
-// this version runs the setup using functions based on the setup using the logged data
 static int cs_8409_real_config(struct hda_codec *codec)
 {
-	//struct cs8409_apple_spec *spec = codec->spec;
-	//hda_nid_t beep_nid = spec->beep_nid;
-
 	unsigned int tmpstate1 = -1;
 	unsigned int tmpstate2 = -1;
 	unsigned int tmpstate3 = -1;
@@ -1944,9 +1593,7 @@ static int cs_8409_real_config(struct hda_codec *codec)
 
 	myprintk("snd_hda_intel: cs8409_real_config");
 
-
 	cs_8409_boot_setup_real(codec);
-
 
 	// check what power state of these nodes is - Apple does not do this
 	tmpstate1 = hda_sync_power_state_8409(codec, 0x48, AC_PWRST_D0);
@@ -1956,9 +1603,7 @@ static int cs_8409_real_config(struct hda_codec *codec)
 
 	myprintk("snd_hda_intel: cs8409_real_config power 0x48 %d 0x49 %d 0x4a %d 0x4b %d\n",tmpstate1,tmpstate2,tmpstate3,tmpstate4);
 
-
 	myprintk("snd_hda_intel: cs8409_real_config end");
 
 	return 0;
 }
-
