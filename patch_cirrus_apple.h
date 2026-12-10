@@ -1230,6 +1230,9 @@ static int cs_8409_apple_resume(struct hda_codec *codec)
         struct cs8409_apple_spec *spec = codec->spec;
         unsigned int gpio_dir, gpio_mask;
 
+        if (!spec)
+                return 0;
+
         myprintk("snd_hda_intel: cs_8409_apple_resume\n");
 
         snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
@@ -1277,6 +1280,8 @@ static int cs_8409_apple_suspend(struct hda_codec *codec)
         {
                 struct cs8409_apple_spec *spec = codec->spec;
 
+                if (!spec)
+                        return 0;
                 cancel_delayed_work_sync(&spec->i2c_clk_work);
                 cs8409_disable_i2c_clock(codec);
         }
@@ -1554,16 +1559,28 @@ static void cs_8409_cs42l83_jack_unsol_event_locked(struct hda_codec *codec, uns
 // cs_free is just a definition
 //#define cs_8409_apple_free		snd_hda_gen_free
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
+                                    unsigned int *res);
+#endif
+
 static void cs_8409_apple_free(struct hda_codec *codec)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
         struct cs8409_spec *spec = codec->spec;
 
-        /* Cancel i2c clock disable timer, and disable clock if left enabled */
-        cancel_delayed_work_sync(&spec->i2c_clk_work);
-        cs8409_disable_i2c_clock(codec);
-#endif
+        if (spec) {
+                /* Restore original exec_verb before freeing spec to avoid UAF */
+                if (spec->exec_verb && codec->core.exec_verb == cs8409_cs42l83_exec_verb)
+                        codec->core.exec_verb = spec->exec_verb;
+                if (spec->num_scodecs > 0 && spec->scodecs[CS8409_CODEC0])
+                        spec->scodecs[CS8409_CODEC0]->codec = NULL;
 
+                /* Cancel i2c clock disable timer, and disable clock if left enabled */
+                cancel_delayed_work_sync(&spec->i2c_clk_work);
+                cs8409_disable_i2c_clock(codec);
+        }
+#endif
 
 	snd_hda_gen_free(codec);
 }
@@ -1993,10 +2010,11 @@ static void cs_8409_playback_pcm_hook_cleanup_locked(struct hda_pcm_stream *hinf
 {
         bool locked = false;
 
-        if (action == HDA_GEN_PCM_ACT_CLEANUP && codec)
+        if ((action == HDA_GEN_PCM_ACT_OPEN || action == HDA_GEN_PCM_ACT_CLEANUP) &&
+            codec && codec->spec)
                 locked = cs_8409_apple_lock(codec->spec);
         cs_8409_playback_pcm_hook(hinfo, codec, substream, action);
-        if (codec)
+        if (codec && codec->spec)
                 cs_8409_apple_unlock(codec->spec, locked);
 }
 
@@ -2005,10 +2023,11 @@ static void cs_8409_capture_pcm_hook_cleanup_locked(struct hda_pcm_stream *hinfo
 {
         bool locked = false;
 
-        if (action == HDA_GEN_PCM_ACT_CLEANUP && codec)
+        if ((action == HDA_GEN_PCM_ACT_OPEN || action == HDA_GEN_PCM_ACT_CLEANUP) &&
+            codec && codec->spec)
                 locked = cs_8409_apple_lock(codec->spec);
         cs_8409_capture_pcm_hook(hinfo, codec, substream, action);
-        if (codec)
+        if (codec && codec->spec)
                 cs_8409_apple_unlock(codec->spec, locked);
 }
 
@@ -2023,43 +2042,34 @@ static int cs8409_cs42l83_exec_verb(struct hdac_device *dev, unsigned int cmd, u
 {
         struct hda_codec *codec = container_of(dev, struct hda_codec, core);
         struct cs8409_apple_spec *spec = codec->spec;
-        //struct cs8409_spec *spec = codec->spec;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
-#endif
-
         unsigned int nid = ((cmd >> 20) & 0x07f);
         unsigned int verb = ((cmd >> 8) & 0x0fff);
 
-	// we have confirmed this is being called
+        if (!spec)
+                return -ENODEV;
 
 #ifdef APPLE_PINSENSE_FIXUP
-        // or we could have a single function and the following
-        if (nid == CS8409_CS42L83_HP_PIN_NID) {
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        //*res = (cs42l83->hp_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        // initially use my jack_present flag integer
-			myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present);
-                        *res = (spec->jack_present) ? AC_PINSENSE_PRESENCE : 0;
+        if (verb == AC_VERB_GET_PIN_SENSE) {
+                if (nid == CS8409_CS42L83_HP_PIN_NID || nid == spec->linein_nid) {
+                        int present = READ_ONCE(spec->jack_present);
+
+                        myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, present);
+                        if (res)
+                                *res = present ? AC_PINSENSE_PRESENCE : 0;
                         return 0;
-                }
-        } else if (nid == CS8409_CS42L83_HP_MIC_PIN_NID) {
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        //*res = (cs42l83->mic_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        // initially use my jack_present flag integer
-			myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present && spec->have_mike);
-                        *res = (spec->jack_present && spec->have_mike) ? AC_PINSENSE_PRESENCE : 0;
-                        return 0;
-                }
-        } else if (nid == spec->linein_nid) {
-                if (verb == AC_VERB_GET_PIN_SENSE) {
-                        //*res = (cs42l83->linein_jack_in) ? AC_PINSENSE_PRESENCE : 0;
-                        // initially use my jack_present flag integer
-                        myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, spec->jack_present);
-                        *res = (spec->jack_present) ? AC_PINSENSE_PRESENCE : 0;
+                } else if (nid == CS8409_CS42L83_HP_MIC_PIN_NID) {
+                        int present = READ_ONCE(spec->jack_present) && READ_ONCE(spec->have_mike);
+
+                        myprintk("snd_hda_intel: cs 8409 exec verb pin sense 0x%04x %d\n", nid, present);
+                        if (res)
+                                *res = present ? AC_PINSENSE_PRESENCE : 0;
                         return 0;
                 }
         }
 #endif
+
+        if (!spec->exec_verb)
+                return -ENODEV;
 
         return spec->exec_verb(dev, cmd, flags, res);
 }
@@ -2129,8 +2139,8 @@ static int cs_8409_apple_spk_vol_get(struct snd_kcontrol *kcontrol,
 	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
 	struct cs8409_apple_spec *spec = codec->spec;
 
-	ucontrol->value.integer.value[0] = spec->spk_vol[0];
-	ucontrol->value.integer.value[1] = spec->spk_vol[1];
+	ucontrol->value.integer.value[0] = READ_ONCE(spec->spk_vol[0]);
+	ucontrol->value.integer.value[1] = READ_ONCE(spec->spk_vol[1]);
 	return 0;
 }
 
@@ -2162,8 +2172,8 @@ static int cs_8409_apple_spk_sw_get(struct snd_kcontrol *kcontrol,
 	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
 	struct cs8409_apple_spec *spec = codec->spec;
 
-	ucontrol->value.integer.value[0] = !spec->spk_mute[0];
-	ucontrol->value.integer.value[1] = !spec->spk_mute[1];
+	ucontrol->value.integer.value[0] = !READ_ONCE(spec->spk_mute[0]);
+	ucontrol->value.integer.value[1] = !READ_ONCE(spec->spk_mute[1]);
 	return 0;
 }
 
@@ -2232,8 +2242,8 @@ static int cs_8409_apple_hp_vol_get(struct snd_kcontrol *kcontrol,
 	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
 	struct cs8409_apple_spec *spec = codec->spec;
 
-	ucontrol->value.integer.value[0] = spec->hp_vol[0];
-	ucontrol->value.integer.value[1] = spec->hp_vol[1];
+	ucontrol->value.integer.value[0] = READ_ONCE(spec->hp_vol[0]);
+	ucontrol->value.integer.value[1] = READ_ONCE(spec->hp_vol[1]);
 	return 0;
 }
 
@@ -2265,8 +2275,8 @@ static int cs_8409_apple_hp_sw_get(struct snd_kcontrol *kcontrol,
 	struct hda_codec *codec = snd_kcontrol_chip(kcontrol);
 	struct cs8409_apple_spec *spec = codec->spec;
 
-	ucontrol->value.integer.value[0] = !spec->hp_mute[0];
-	ucontrol->value.integer.value[1] = !spec->hp_mute[1];
+	ucontrol->value.integer.value[0] = !READ_ONCE(spec->hp_mute[0]);
+	ucontrol->value.integer.value[1] = !READ_ONCE(spec->hp_mute[1]);
 	return 0;
 }
 
@@ -2371,8 +2381,9 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         }
 
         if (!fixup_found) {
-		dev_err(hda_codec_dev(codec), "UNKNOWN subsystem id 0x%08x",codec->core.subsystem_id);
-                return -ENODEV;
+		dev_err(hda_codec_dev(codec), "UNKNOWN subsystem id 0x%08x\n", codec->core.subsystem_id);
+                err = -ENODEV;
+                goto error;
         }
 
 

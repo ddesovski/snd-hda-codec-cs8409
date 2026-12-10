@@ -35,24 +35,31 @@ install:
 	depmod -a $(KVER)
 
 dkms-install:
+	@case "$(PKG_VER)" in \
+		""|*[!0-9A-Za-z._-]*) echo "Invalid PACKAGE_VERSION in dkms.conf: '$(PKG_VER)'" >&2; exit 1 ;; \
+	esac
 	@# remove every previously registered version, not just the current one
 	for v in $$(dkms status -m $(PKG_NAME) | sed -n 's|^$(PKG_NAME)/\([^,:]*\).*|\1|p' | sort -u); do \
-		dkms remove -m $(PKG_NAME) -v $$v --all; \
-		rm -rf /usr/src/$(PKG_NAME)-$$v; \
+		case "$$v" in ""|*[!0-9A-Za-z._-]*) continue ;; esac; \
+		dkms remove -m $(PKG_NAME) -v "$$v" --all; \
+		rm -rf "/usr/src/$(PKG_NAME)-$$v"; \
 	done
-	rm -f $(KDIR)/updates/snd-hda-codec-cs8409.ko
-	rm -rf $(DKMS_SRC)
-	mkdir -p $(DKMS_SRC)
-	cp $(DKMS_FILES) $(DKMS_SRC)/
-	dkms add -m $(PKG_NAME) -v $(PKG_VER)
-	dkms build -m $(PKG_NAME) -v $(PKG_VER) -k $(KVER)
-	dkms install -m $(PKG_NAME) -v $(PKG_VER) -k $(KVER)
+	rm -f "$(KDIR)/updates/snd-hda-codec-cs8409.ko"
+	rm -rf "$(DKMS_SRC)"
+	mkdir -p "$(DKMS_SRC)"
+	cp $(DKMS_FILES) "$(DKMS_SRC)/"
+	chown -R root:root "$(DKMS_SRC)"
+	chmod -R u=rwX,go=rX "$(DKMS_SRC)"
+	dkms add -m $(PKG_NAME) -v "$(PKG_VER)"
+	dkms build -m $(PKG_NAME) -v "$(PKG_VER)" -k "$(KVER)"
+	dkms install -m $(PKG_NAME) -v "$(PKG_VER)" -k "$(KVER)"
 
 dkms-uninstall:
 	for v in $$(dkms status -m $(PKG_NAME) | sed -n 's|^$(PKG_NAME)/\([^,:]*\).*|\1|p' | sort -u); do \
-		dkms remove -m $(PKG_NAME) -v $$v --all || true; \
-		rm -rf /usr/src/$(PKG_NAME)-$$v; \
+		case "$$v" in ""|*[!0-9A-Za-z._-]*) continue ;; esac; \
+		dkms remove -m $(PKG_NAME) -v "$$v" --all || true; \
+		rm -rf "/usr/src/$(PKG_NAME)-$$v"; \
 	done
-	rm -rf $(DKMS_SRC)
+	@case "$(PKG_VER)" in ""|*[!0-9A-Za-z._-]*) ;; *) rm -rf "$(DKMS_SRC)" ;; esac
 
 dkms-remove: dkms-uninstall

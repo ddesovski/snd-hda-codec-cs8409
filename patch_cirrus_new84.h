@@ -685,19 +685,22 @@ get_hda_cvt_setup_apple_8409(struct hda_codec *codec, hda_nid_t nid)
 
 static void cs_8409_dump_stream_format(struct hda_codec *codec, hda_nid_t nid)
 {
-        struct hda_cvt_setup_apple *p = NULL;
+        struct hda_cvt_setup *p = NULL;
+        struct hda_cvt_setup *found = NULL;
         int i;
 
 	// use explicit search so we dont create one if doesnt exist
 
         for (i = 0; i < codec->cvt_setups.used; i++) {
                 p = snd_array_elem(&codec->cvt_setups, i);
-                if (p->nid == nid)
+                if (p->nid == nid) {
+                        found = p;
                         break;
+                }
         }
 
-        if (p != NULL)
-                mycodec_dbg(codec, "cs_8409_dump_stream_format: NID=0x%x, codec cached values: stream=0x%x, channel=%d, format=0x%x\n", nid, p->stream_tag, p->channel_id, p->format_id);
+        if (found != NULL)
+                mycodec_dbg(codec, "cs_8409_dump_stream_format: NID=0x%x, codec cached values: stream=0x%x, channel=%d, format=0x%x\n", nid, found->stream_tag, found->channel_id, found->format_id);
         else
                 mycodec_dbg(codec, "cs_8409_dump_stream_format: NID=0x%x, codec cached values: NULL\n", nid);
 }
@@ -733,6 +736,11 @@ static void cs_8409_save_and_clear_stream_format(struct hda_codec *codec, hda_ni
         // use this to save the stream format and clear the stream id and channel
 
         p = get_hda_cvt_setup_8409(codec, nid);
+        if (!p) {
+                memset(savep, 0, sizeof(*savep));
+                codec_err(codec, "cs_8409_save_and_clear_stream_format: failed to allocate cvt_setup for nid 0x%02x\n", nid);
+                return;
+        }
 
         savep->stream_tag = p->stream_tag;
         savep->channel_id = p->channel_id;
@@ -750,6 +758,10 @@ static void cs_8409_update_from_save_stream_format(struct hda_codec *codec, hda_
         // so this will ensure the format is re-updated
 
         p = get_hda_cvt_setup_8409(codec, nid);
+        if (!p) {
+                codec_err(codec, "cs_8409_update_from_save_stream_format: failed to allocate cvt_setup for nid 0x%02x\n", nid);
+                return;
+        }
 
         if (update_stream_id)
         {
@@ -802,6 +814,10 @@ static void cs_8409_really_update_stream_format(struct hda_codec *codec, hda_nid
 
 
         p = get_hda_cvt_setup_8409(codec, nid);
+        if (!p) {
+                codec_err(codec, "cs_8409_really_update_stream_format: failed to allocate cvt_setup for nid 0x%02x\n", nid);
+                return;
+        }
 
         mycodec_info(codec, "cs_8409_really_update_stream_format cached    tag 0x%08x chnl 0x%08x fmt 0x%08x\n", papl->stream_tag, papl->channel_id, papl->format_id);
 
@@ -1071,7 +1087,9 @@ static void cs_8409_perform_external_device_unsolicited_responses(struct hda_cod
 			list_del_init(&unsol_entry->list);
 			// pigs this gets complicated - these might issue other unsol responses
 			cs_8409_cs42l83_unsolicited_response_finalize(codec, unsol_entry->res);
-			spec->unsol_items_prealloc_used[unsol_entry->idx] = 0;
+			if (unsol_entry->idx >= 0 &&
+			    unsol_entry->idx < ARRAY_SIZE(spec->unsol_items_prealloc_used))
+				spec->unsol_items_prealloc_used[unsol_entry->idx] = 0;
 			memset(unsol_entry, 0, sizeof(struct unsol_item));
 		}
 		codec_dbg(codec, "cs_8409_perform_external_device_unsolicited_responses UNSOL end\n");
@@ -1272,7 +1290,8 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
                         cs_8409_store_stream_format(codec, 0x0a, stream_tag, format);
 
                         // save number of actual stream channels
-                        spec->stream_channels = substream->runtime->channels;
+                        spec->stream_channels = (substream && substream->runtime) ?
+                                                substream->runtime->channels : 2;
 
 			hda_check_power_state(codec, 0x1a, 1);
 			hda_check_power_state(codec, 0x3c, 1);
