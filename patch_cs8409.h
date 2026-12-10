@@ -9,6 +9,7 @@
 #ifndef __CS8409_PATCH_H
 #define __CS8409_PATCH_H
 
+#include <linux/version.h>
 #include <linux/pci.h>
 #include <sound/tlv.h>
 #include <linux/workqueue.h>
@@ -18,6 +19,17 @@
 #include "hda_auto_parser.h"
 #include "hda_jack.h"
 #include "hda_generic.h"
+
+/* Compat for Linux >= 6.17 where HDA_CODEC_ENTRY() was replaced by HDA_CODEC_ID_MODEL() */
+#ifndef HDA_CODEC_ENTRY
+#ifdef HDA_CODEC_ID_MODEL
+#define HDA_CODEC_ENTRY(_vid, _name, _drv) \
+	HDA_CODEC_ID_MODEL(_vid, _name, (unsigned long)(_drv))
+#else
+#define HDA_CODEC_ENTRY(_vid, _name, _drv) \
+	{ .vendor_id = (_vid), .name = (_name), .driver_data = (unsigned long)(_drv) }
+#endif
+#endif
 
 /* CS8409 Specific Definitions */
 
@@ -361,6 +373,8 @@ struct cs8409_spec {
 	unsigned int capture_started:1;
 	unsigned int init_done:1;
 	unsigned int build_ctrl_done:1;
+	unsigned int apple:1;
+	unsigned int dolphin:1;
 
 #ifdef APPLE_CODECS
 

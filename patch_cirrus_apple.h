@@ -1265,9 +1265,11 @@ static int cs_8409_apple_resume(struct hda_codec *codec)
                 snd_hda_jack_report_sync(codec);
         }
 
-        // code copied from default resume patch ops
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+	// code copied from default resume patch ops
 	if (codec->patch_ops.init)
 		codec->patch_ops.init(codec);
+#endif
 	snd_hda_regmap_sync(codec);
         myprintk("snd_hda_intel: end cs_8409_apple_resume\n");
         return 0;
@@ -1588,6 +1590,7 @@ static void cs_8409_apple_free(struct hda_codec *codec)
 
 // note this must come after any function definitions used
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
 static const struct hda_codec_ops cs_8409_apple_patch_ops = {
 	.build_controls = cs_8409_apple_build_controls,
 	.build_pcms = cs_8409_apple_build_pcms,
@@ -1600,6 +1603,7 @@ static const struct hda_codec_ops cs_8409_apple_patch_ops = {
         .check_power_status = cs_8409_apple_check_power_status,
 #endif
 };
+#endif
 
 
 //      jack handling analysis
@@ -2420,8 +2424,12 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         if (explicit)
                {
                }
-        else
+        else {
+               spec->apple = 1;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
                codec->patch_ops = cs_8409_apple_patch_ops;
+#endif
+        }
 
 
 	// not sure about these
@@ -2529,8 +2537,12 @@ static int patch_cs8409_apple(struct hda_codec *codec)
         if (explicit)
                {
                }
-        else
+        else {
+               spec->apple = 1;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
                codec->patch_ops = cs_8409_apple_patch_ops;
+#endif
+        }
 #endif
 
         // moved to post auto config

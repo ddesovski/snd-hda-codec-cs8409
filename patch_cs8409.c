@@ -1076,6 +1076,7 @@ static void cs8409_cs42l42_hw_init(struct hda_codec *codec)
 	cs8409_enable_ur(codec, 1);
 }
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
 static const struct hda_codec_ops cs8409_cs42l42_patch_ops = {
 	.build_controls = cs8409_build_controls,
 	.build_pcms = snd_hda_gen_build_pcms,
@@ -1084,6 +1085,7 @@ static const struct hda_codec_ops cs8409_cs42l42_patch_ops = {
 	.unsol_event = cs8409_cs42l42_jack_unsol_event,
 	.suspend = cs8409_cs42l42_suspend,
 };
+#endif
 
 static int cs8409_cs42l42_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
 				    unsigned int *res)
@@ -1134,7 +1136,10 @@ void cs8409_cs42l42_fixups(struct hda_codec *codec, const struct hda_fixup *fix,
 		spec->scodecs[CS8409_CODEC0] = &cs8409_cs42l42_codec;
 		spec->num_scodecs = 1;
 		spec->scodecs[CS8409_CODEC0]->codec = codec;
+		spec->dolphin = 0;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
 		codec->patch_ops = cs8409_cs42l42_patch_ops;
+#endif
 
 		spec->gen.suppress_auto_mute = 1;
 		spec->gen.no_primary_hp = 1;
@@ -1304,6 +1309,7 @@ static void dolphin_hw_init(struct hda_codec *codec)
 	cs8409_enable_ur(codec, 1);
 }
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
 static const struct hda_codec_ops cs8409_dolphin_patch_ops = {
 	.build_controls = cs8409_build_controls,
 	.build_pcms = snd_hda_gen_build_pcms,
@@ -1312,6 +1318,7 @@ static const struct hda_codec_ops cs8409_dolphin_patch_ops = {
 	.unsol_event = dolphin_jack_unsol_event,
 	.suspend = cs8409_cs42l42_suspend,
 };
+#endif
 
 static int dolphin_exec_verb(struct hdac_device *dev, unsigned int cmd, unsigned int flags,
 			     unsigned int *res)
@@ -1371,7 +1378,10 @@ void dolphin_fixups(struct hda_codec *codec, const struct hda_fixup *fix, int ac
 		spec->num_scodecs = 2;
 		spec->gen.suppress_vmaster = 1;
 
+		spec->dolphin = 1;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
 		codec->patch_ops = cs8409_dolphin_patch_ops;
+#endif
 
 		/* GPIO 1,5 out, 0,4 in */
 		spec->gpio_dir = spec->scodecs[CS8409_CODEC0]->reset_gpio |
@@ -1494,8 +1504,117 @@ static const struct hda_device_id snd_hda_id_cs8409[] = {
 };
 MODULE_DEVICE_TABLE(hdaudio, snd_hda_id_cs8409);
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+/*
+ * Linux >= 6.17 registers codec ops per-driver (struct hda_codec_driver.ops)
+ * instead of per-codec (codec->patch_ops removed). Dispatch at runtime using
+ * spec->apple and spec->dolphin.
+ */
+static int cs8409_probe(struct hda_codec *codec, const struct hda_device_id *id)
+{
+	return patch_cs8409(codec);
+}
+
+static void cs8409_remove(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		cs_8409_apple_free(codec);
+	else
+		cs8409_free(codec);
+}
+
+static int cs8409_build_controls_cb(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_build_controls(codec);
+	return cs8409_build_controls(codec);
+}
+
+static int cs8409_build_pcms_cb(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_build_pcms(codec);
+	return snd_hda_gen_build_pcms(codec);
+}
+
+static int cs8409_init_cb(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_init(codec);
+	return cs8409_init(codec);
+}
+
+static void cs8409_unsol_event_cb(struct hda_codec *codec, unsigned int res)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (!spec)
+		return;
+	if (spec->apple)
+		cs_8409_cs42l83_jack_unsol_event(codec, res);
+	else if (spec->dolphin)
+		dolphin_jack_unsol_event(codec, res);
+	else
+		cs8409_cs42l42_jack_unsol_event(codec, res);
+}
+
+#ifdef CONFIG_PM
+static int cs8409_suspend_cb(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_suspend(codec);
+	return cs8409_cs42l42_suspend(codec);
+}
+
+static int cs8409_resume_cb(struct hda_codec *codec)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_resume(codec);
+	return 0;
+}
+
+static int cs8409_check_power_status_cb(struct hda_codec *codec, hda_nid_t nid)
+{
+	struct cs8409_spec *spec = codec->spec;
+
+	if (spec && spec->apple)
+		return cs_8409_apple_check_power_status(codec, nid);
+	return 0;
+}
+#endif
+
+static const struct hda_codec_ops cs8409_codec_ops = {
+	.probe = cs8409_probe,
+	.remove = cs8409_remove,
+	.build_controls = cs8409_build_controls_cb,
+	.build_pcms = cs8409_build_pcms_cb,
+	.init = cs8409_init_cb,
+	.unsol_event = cs8409_unsol_event_cb,
+#ifdef CONFIG_PM
+	.suspend = cs8409_suspend_cb,
+	.resume = cs8409_resume_cb,
+	.check_power_status = cs8409_check_power_status_cb,
+#endif
+};
+#endif
+
 static struct hda_codec_driver cs8409_driver = {
 	.id = snd_hda_id_cs8409,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+	.ops = &cs8409_codec_ops,
+#endif
 };
 module_hda_codec_driver(cs8409_driver);
 
