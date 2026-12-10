@@ -312,7 +312,7 @@ enum {
 int snd_hda_gen_spec_init(struct hda_gen_spec *spec);
 
 int snd_hda_gen_init(struct hda_codec *codec);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0) || !defined(HDA_CODEC_ENTRY)
 void snd_hda_gen_remove(struct hda_codec *codec);
 #define snd_hda_gen_free snd_hda_gen_remove
 #else

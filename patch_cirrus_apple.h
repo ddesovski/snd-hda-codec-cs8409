@@ -1265,7 +1265,7 @@ static int cs_8409_apple_resume(struct hda_codec *codec)
                 snd_hda_jack_report_sync(codec);
         }
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 	// code copied from default resume patch ops
 	if (codec->patch_ops.init)
 		codec->patch_ops.init(codec);
@@ -1590,7 +1590,7 @@ static void cs_8409_apple_free(struct hda_codec *codec)
 
 // note this must come after any function definitions used
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 static const struct hda_codec_ops cs_8409_apple_patch_ops = {
 	.build_controls = cs_8409_apple_build_controls,
 	.build_pcms = cs_8409_apple_build_pcms,
@@ -2426,7 +2426,7 @@ static int patch_cs8409_apple(struct hda_codec *codec)
                }
         else {
                spec->apple = 1;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
                codec->patch_ops = cs_8409_apple_patch_ops;
 #endif
         }
@@ -2539,7 +2539,7 @@ static int patch_cs8409_apple(struct hda_codec *codec)
                }
         else {
                spec->apple = 1;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
                codec->patch_ops = cs_8409_apple_patch_ops;
 #endif
         }

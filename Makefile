@@ -21,13 +21,16 @@ KDIR := /lib/modules/$(KVER)
 DKMS_SRC := /usr/src/$(PKG_NAME)-$(PKG_VER)
 DKMS_FILES := patch_cs8409.c patch_cs8409-tables.c *.h Makefile dkms.conf
 
-.PHONY: all clean install dkms-install dkms-uninstall dkms-remove
+.PHONY: all clean install verify-abi dkms-install dkms-uninstall dkms-remove
 
 all:
 	$(MAKE) -C $(KDIR)/build M=$(CURDIR) modules
 
 clean:
 	$(MAKE) -C $(KDIR)/build M=$(CURDIR) clean
+
+verify-abi:
+	python3 $(SRC_DIR)/scripts/verify-abi.py $(CURDIR)/snd-hda-codec-cs8409.ko
 
 install:
 	mkdir -p $(KDIR)/updates/

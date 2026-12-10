@@ -20,6 +20,15 @@
 #include "hda_jack.h"
 #include "hda_generic.h"
 
+/*
+ * Linux >= 6.17 (and distro backports where HDA_CODEC_ENTRY was removed)
+ * registers codec ops per-driver via struct hda_codec_driver.ops instead of
+ * per-codec codec->patch_ops.
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0) || !defined(HDA_CODEC_ENTRY)
+#define CS8409_NEW_HDA_OPS 1
+#endif
+
 /* Compat for Linux >= 6.17 where HDA_CODEC_ENTRY() was replaced by HDA_CODEC_ID_MODEL() */
 #ifndef HDA_CODEC_ENTRY
 #ifdef HDA_CODEC_ID_MODEL

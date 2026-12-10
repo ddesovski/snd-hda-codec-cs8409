@@ -1076,7 +1076,7 @@ static void cs8409_cs42l42_hw_init(struct hda_codec *codec)
 	cs8409_enable_ur(codec, 1);
 }
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 static const struct hda_codec_ops cs8409_cs42l42_patch_ops = {
 	.build_controls = cs8409_build_controls,
 	.build_pcms = snd_hda_gen_build_pcms,
@@ -1137,7 +1137,7 @@ void cs8409_cs42l42_fixups(struct hda_codec *codec, const struct hda_fixup *fix,
 		spec->num_scodecs = 1;
 		spec->scodecs[CS8409_CODEC0]->codec = codec;
 		spec->dolphin = 0;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 		codec->patch_ops = cs8409_cs42l42_patch_ops;
 #endif
 
@@ -1309,7 +1309,7 @@ static void dolphin_hw_init(struct hda_codec *codec)
 	cs8409_enable_ur(codec, 1);
 }
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 static const struct hda_codec_ops cs8409_dolphin_patch_ops = {
 	.build_controls = cs8409_build_controls,
 	.build_pcms = snd_hda_gen_build_pcms,
@@ -1379,7 +1379,7 @@ void dolphin_fixups(struct hda_codec *codec, const struct hda_fixup *fix, int ac
 		spec->gen.suppress_vmaster = 1;
 
 		spec->dolphin = 1;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 17, 0)
+#ifndef CS8409_NEW_HDA_OPS
 		codec->patch_ops = cs8409_dolphin_patch_ops;
 #endif
 
@@ -1504,7 +1504,7 @@ static const struct hda_device_id snd_hda_id_cs8409[] = {
 };
 MODULE_DEVICE_TABLE(hdaudio, snd_hda_id_cs8409);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#ifdef CS8409_NEW_HDA_OPS
 /*
  * Linux >= 6.17 registers codec ops per-driver (struct hda_codec_driver.ops)
  * instead of per-codec (codec->patch_ops removed). Dispatch at runtime using
@@ -1612,7 +1612,7 @@ static const struct hda_codec_ops cs8409_codec_ops = {
 
 static struct hda_codec_driver cs8409_driver = {
 	.id = snd_hda_id_cs8409,
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#ifdef CS8409_NEW_HDA_OPS
 	.ops = &cs8409_codec_ops,
 #endif
 };

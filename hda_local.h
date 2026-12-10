@@ -221,9 +221,6 @@ struct hda_multi_out {
 	unsigned int spdif_rates;
 	unsigned int spdif_maxbps;
 	u64 spdif_formats;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
-	bool share_spdif_kctl;
-#endif
 };
 
 int snd_hda_create_spdif_share_sw(struct hda_codec *codec,
