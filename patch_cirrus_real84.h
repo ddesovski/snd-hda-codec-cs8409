@@ -1047,13 +1047,15 @@ static void cs_8409_setup_amps12(struct hda_codec *codec, int amps_enable)
                 //cs_8409_setup_amp_ssm3(codec, 0x2a, 0x48, 0x01);
         }
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
+                struct cs8409_apple_spec *spec = codec->spec;
+                unsigned int vol = spec->spk_mute[0] ? 0x00 : spec->spk_vol[0];
                 // NOTE that the TAS57642 amps setup during boot seems to skip the actual speaker power on
                 //      hence the addition of the amps_enable parameter
                 // use reduced volume - from 0xcf to 0x9f - same reduction as for MAXs -24dB (0.5dB steps)
                 // change channel mapping - make a standard left/right pair
                 // so 1st 2 channels are tweeters, 2nd 2 channels are woofers
-                cs_8409_setup_amp_tas576(codec, 0xd8, 0xcf, 0x00, amps_enable);
-                cs_8409_setup_amp_tas576(codec, 0xda, 0xcf, 0x02, amps_enable);
+                cs_8409_setup_amp_tas576(codec, 0xd8, vol, 0x00, amps_enable);
+                cs_8409_setup_amp_tas576(codec, 0xda, vol, 0x02, amps_enable);
                 // use reduced volume - from 0xcf to 0x9f - same reduction as for MAXs -24dB (0.5dB steps)
                 //cs_8409_setup_amp_tas576(codec, 0xd8, 0x9f, 0x00, amps_enable);
                 //cs_8409_setup_amp_tas576(codec, 0xda, 0x9f, 0x02, amps_enable);
@@ -1200,13 +1202,15 @@ static void cs_8409_setup_amps34(struct hda_codec *codec, int amps_enable)
                 //cs_8409_setup_amp_ssm3(codec, 0x2e, 0x48, 0x03);
         }
         else if (codec->core.subsystem_id == 0x106b1000 || codec->core.subsystem_id == 0x106b0f00 || codec->core.subsystem_id == 0x106b0e00) {
+                struct cs8409_apple_spec *spec = codec->spec;
+                unsigned int vol = spec->spk_mute[1] ? 0x00 : spec->spk_vol[1];
                 // NOTE that the TAS57642 amps setup during boot seems to skip the actual speaker power on
                 //      hence the addition of the amps_enable parameter
                 // use reduced volume - from 0x48 to 0x80 - same reduction as for MAXs -24dB
                 // change channel mapping - make a standard left/right pair
                 // so 1st 2 channels are tweeters, 2nd 2 channels are woofers
-                cs_8409_setup_amp_tas576(codec, 0xdc, 0xcf, 0x01, amps_enable);
-                cs_8409_setup_amp_tas576(codec, 0xde, 0xcf, 0x03, amps_enable);
+                cs_8409_setup_amp_tas576(codec, 0xdc, vol, 0x01, amps_enable);
+                cs_8409_setup_amp_tas576(codec, 0xde, vol, 0x03, amps_enable);
                 // use reduced volume - from 0xcf to 0x9f - same reduction as for MAXs -24dB (0.5dB steps)
                 //cs_8409_setup_amp_tas576(codec, 0xdc, 0x9f, 0x01, amps_enable);
                 //cs_8409_setup_amp_tas576(codec, 0xde, 0x9f, 0x03, amps_enable);
@@ -2048,15 +2052,23 @@ static void cs_8409_headset_amp_format_setup_disable(struct hda_codec *codec, in
 
 static void cs43l83_headset_amp_format_setup(struct hda_codec *codec, int set_stream_id, int full);
 
+static void cs_8409_external_device_unsolicited_response(struct hda_codec *codec, int skipcheck, int perform);
+
 static void cs_8409_perform_external_device_unsolicited_responses(struct hda_codec *codec);
 
-static void cs_8409_plugin_complete_detect(struct hda_codec *codec);
+static void cs_8409_plugin_complete_detect(struct hda_codec *codec, int unplug);
+
+static void cs_8409_intmike_linein_disable(struct hda_codec *codec);
 
 static void cs42l83_headset_play_setup_on(struct hda_codec *codec);
 
 static void cs42l83_headset_mike_format_setup_enable(struct hda_codec *codec, int nullformat, int full);
 
 static void cs_8409_headset_mike_buttons_enable(struct hda_codec *codec);
+
+static void cs_8409_check_status(struct hda_codec *codec, int msleeptim, int trycount);
+
+static int cs_8409_wait_for_interrupt(struct hda_codec *codec, int msleeptim, int trycount);
 
 
 static int cs_8409_boot_setup_real(struct hda_codec *codec)
@@ -2360,48 +2372,18 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
                 {
                         dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real headphone still plugged in!!\n");
 
-                        cs42l83_buffers_onoff(codec, 0);
-
-                        cs42l83_power_onoff(codec, 0);
-
-                        cs_8409_headset_amp_format_setup_disable(codec, 1);
-
-                        cs_8409_intmike_volume_unmute_nouse(codec);
-
-                        cs_8409_linein_volume_unmute_nouse(codec);
-
-                        cs_8409_intmike_volume_unmute_nouse(codec);
-
-                        cs_8409_linein_volume_unmute_nouse(codec);
-
-                        cs_8409_inputs_power_nids_off(codec);
-
-
-                        // so I think we need to try performing the unsol responses here
-                        // - because we get a call to cs42l83_read_status_and_clear_interrupt/cs42l83_disambiguate_ur_from_int here
-                        // well all the evidence is altho these routines are called they dont actually do anything
-                        // - the cs_8409_read_status_and_clear_interrupt call does not see a TIP SENSE interrupt
-                        // (cf actually plugging in headphones post-boot)
-                        // - calling these routines does clear the interrupt - which may be its only function
+                        cs_8409_check_status(codec, 10, 10);
 
                         // we need to update headset_phase so we dont ignore headset unsol responses in the following call
                         spec->headset_phase = 1;
-
-                        // I think we need to block here - because clearing the interrupts causes interrupts!!
-                        // this is similar to cs_8409_cs42l83_unsolicited_response where we block
-                        // before calling the perform function
-                        spec->block_unsol = 1;
-
-                        cs_8409_perform_external_device_unsolicited_responses(codec);
-
-                        spec->block_unsol = 0;
-
                 }
                 else
                 {
                         dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot headphone REMOVED - UNIMPLEMENTED!!\n");
                 }
 
+                // this is what happens in the OSX log
+                cs_8409_external_device_unsolicited_response(codec, 1, 0);
 
                 // so now just going to continue with the logged boot code
                 // we get a lot of checks the headset is still plugged in
@@ -2424,9 +2406,6 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
 
                 if ((retval & 0x80))
                 {
-                        cs_8409_intmike_volume_unmute(codec);
-
-                        cs_8409_linein_volume_unmute(codec);
                 }
                 else
                 {
@@ -2464,36 +2443,11 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
                         retval = read_gpio_status_check(codec);
 
                         retval = read_gpio_status_check(codec);
-
-                        // why - this just sets nid 0x22 format???
-                        cs_8409_intmike_format_setup_format_nouse(codec);
-                        //cs_8409_really_update_stream_format(codec, 0x22, 1, 0, 0);
-
-                        //cs_8409_linein_volume_setup_new(codec, 0x27)
-                        cs_8409_linein_volume_setup(codec, 0x27);
-
-
-                        cs_8409_linein_format_setup_disable(codec);
-
-                        cs_8409_intmike_stream_conn_off(codec);
-
-                        cs_8409_linein_stream_conn_off(codec);
-
-                        cs_8409_intmike_stream_off_nid(codec);
-                        cs_8409_linein_stream_off_nid(codec);
-
-                        cs_8409_intmike_volume_mute(codec);
-                        cs_8409_linein_volume_mute(codec);
                 }
                 else
                 {
                         dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot headphone REMOVED 5 - UNIMPLEMENTED!!\n");
                 }
-
-		// we see a delay here - this is I think the equivalent of the 1800 msleep
-		// in cs_8409_headset_plugin_event
-		// should we just make it 1800??
-		msleep(1500); // what we actually see is 1470
 
                 // the cs_8409_plugin_complete_detect function seems to encapsulate what happens next
                 // - this functions ends with initiating headset detection
@@ -2505,106 +2459,36 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
                 //#5807: cs42l83_set_hpout_pulldown_off
                 //#5839: cs42l83_headset_detect_on
 
-                cs_8409_plugin_complete_detect(codec);
+                cs_8409_plugin_complete_detect(codec, 1);
 
-                spec->block_unsol = 1;
+                // use new function to wait for the interrupt
+                retval = cs_8409_wait_for_interrupt(codec, 1, 10);
 
-                // testing status checks to see if we get an interrupt
-                // so at this point the status is still 0x27 - no interrupt
-                // can we just use the msleep??
-                retval = read_gpio_status_check(codec);
+                if (retval)
+                        cs_8409_external_device_unsolicited_response(codec, 1, 1);
+                else
+                        dev_warn(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - headset detect - FAILED TO GET INTERRUPT!!\n");
 
-                msleep(1);
+                // it does appear we assume no buttons if no mike
 
-                // but here the status is 0x26 ie interrupt
-                //retval = read_gpio_status_check(codec);
+                if (spec->have_mike)
+                {
+                        dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - end of headset detect - ready for button detect\n");
 
-                // I think we need to block here - because clearing the interrupts causes interrupts!!
-                // this is similar to cs_8409_cs42l83_unsolicited_response where we block
-                // before calling the perform function
+                        // use new function to wait for the interrupt
+                        retval = cs_8409_wait_for_interrupt(codec, 4, 20);
 
-                // so next we should get some unsol responses
-                //#5923: cs42l83_read_status_and_clear_interrupt
-                //#6117: cs42l83_disambiguate_ur_from_int
-                //#6165:  cs_8409_headset_type_detect_event
-                //#6165: cs42l83_enable_hs_auto_int_off
-                //#6197: cs42l83_headset_type
-                //#6213: cs42l83_unplug_headset_detect_off
-                //#6277: cs42l83_set_hpout_pulldown_onoff
-                //#6309: cs42l83_set_hpout_clamp_enable
-                //#6341: cs42l83_enable_hsbias_auto_clamp_on
-                //#6373: cs42l83_enable_hsbias_auto_clamp_off
-                //#6421: cs42l83_power_hs_bias_off
-                //#6517: cs42l83_setup_button_detect
-                //#6709: cs42l83_power_hs_bias_button_on
-                //#6805: cs42l83_enable_hsbias_auto_clamp_off1
+                        if (retval)
+                                cs_8409_external_device_unsolicited_response(codec, 1, 1);
+                        else
+                                dev_warn(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - button detect - FAILED TO GET INTERRUPT!!\n");
 
-                cs_8409_perform_external_device_unsolicited_responses(codec);
-
-
-                retval = read_gpio_status_check(codec);
-
-                // so the delay here seems to be around 130 ms
-                // with delay of 1 ms dont see any interrupts
-                msleep(130);
-
-                retval = read_gpio_status_check(codec);
-
-
-                //#6857: cs42l83_read_status_and_clear_interrupt
-                //#7051: cs42l83_disambiguate_ur_from_int
-                // cs_8409_headset_button_detect_event
-                //#7099: cs42l83_handle_button_detect
-                //#7243: cs42l83_mike_connected
-
-                // cs_8409_perform_external_device_unsolicited_responses then calls cs_8409_plugin_event_continued
-                // - but here we have a divergence from plugin post-boot
-                // fixed up cs_8409_plugin_event_continued to only do things for plugin post-boot
-                // - at boot we drop back to here
-                // NOTA BENE - MUST set up the button interrupts here now - otherwise buttons wont work
-
-                cs_8409_perform_external_device_unsolicited_responses(codec);
-
-
-                //#7553:  cs_8409_enable_headset_streaming
-                //#7553: cs43l83_headset_amp_format_setup
-                //#7417:  cs42l83_headset_play_setup_on
-                //#7417: cs42l83_configure_int_mclk
-                //#7689: cs42l83_power_onoff
-                //#7753: cs42l83_configure_serial_port
-                //#7913: cs42l83_output_set_input_sample_rate
-                //#8041: cs42l83_setup_audio_output
-                //#8217: cs42l83_buffers_onoff
-
-                cs43l83_headset_amp_format_setup(codec, 1, 1);
-                cs42l83_headset_play_setup_on(codec);
-
-                // and yet again turn off
-                //#8233: cs42l83_buffers_onoff
-                //#8249: cs42l83_power_onoff
-                //#8279: cs_8409_headset_amp_format_setup_disable
-
-                cs42l83_buffers_onoff(codec, 0);
-                cs42l83_power_onoff(codec, 0);
-                cs_8409_headset_amp_format_setup_disable(codec, 1);
-
-
-                // and back on again
-                // we dont set stream id, do full TDM setup and not enable the pin
-                // then set stream id, turn on pin but partial TDM setup
-                cs43l83_headset_amp_format_setup(codec, 0, 1);
-                cs43l83_headset_amp_format_setup(codec, 1, 0);
-
-
-                //#8455:  cs42l83_headset_play_setup_on
-                //#8455: cs42l83_configure_int_mclk
-                //#8727: cs42l83_power_onoff
-                //#8791: cs42l83_configure_serial_port
-                //#8951: cs42l83_output_set_input_sample_rate
-                //#9079: cs42l83_setup_audio_output
-                //#9255: cs42l83_buffers_onoff
-
-                cs42l83_headset_play_setup_on(codec);
+                        dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - end of button detect\n");
+                }
+                else
+                {
+                        dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - end of headset detect - NO BUTTONS\n");
+                }
 
 
                 //#9273: cs42l83_headphone_sense
@@ -2614,40 +2498,6 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
 
                 if ((retval & 0x80))
                 {
-                        //#9287: cs_8409_intmike_stream_conn_off_disable
-                        //#9299: cs_8409_linein_stream_conn_off
-
-                        cs_8409_intmike_stream_conn_off(codec);
-                        cs_8409_linein_stream_conn_off(codec);
-
-                        //       snd_hda_codec_write(codec, 0x22, 0, AC_VERB_SET_CHANNEL_STREAMID, 0x00000000); // 0x02270600
-                        //       snd_hda:     conv stream channel map 34 [('CHAN', 0), ('STREAMID', 0)]
-
-                        //       snd_hda_codec_write(codec, 0x23, 0, AC_VERB_SET_CHANNEL_STREAMID, 0x00000000); // 0x02370600
-                        //       snd_hda:     conv stream channel map 35 [('CHAN', 0), ('STREAMID', 0)]
-
-                        snd_hda_codec_write(codec, 0x22, 0, AC_VERB_SET_CHANNEL_STREAMID, 0x00000000); // 0x02270600
-                        snd_hda_codec_write(codec, 0x23, 0, AC_VERB_SET_CHANNEL_STREAMID, 0x00000000); // 0x02370600
-
-
-                        //#9324:  cs_8409_intmike_volume_setup
-                        //#9357: cs_8409_intmike_format_setup_disable
-                        //#9324:  cs_8409_linein_volume_setup
-                        //#9401: cs_8409_linein_format_setup_disable
-                        //#9412:  cs42l83_headset_mike_format_setup_enable
-                        //#9451: cs42l83_input_set_output_sample_rate
-                        //#9579: cs42l83_mike_setup_audio_input
-                        //#9643: cs42l83_mike_enable
-
-                        cs_8409_intmike_volume_setup(codec, 0x27);
-
-                        cs_8409_intmike_format_setup_disable(codec);
-
-                        cs_8409_linein_volume_setup(codec, 0x27);
-
-                        cs_8409_linein_format_setup_disable(codec);
-
-
                         // as the following relates to the headset mike
                         // Im guessing we should only do it if we have a mike
                         // spec->have_mike should have been set above
@@ -2655,11 +2505,7 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
 
                         if (spec->have_mike)
                         {
-
-                                // this is part of cs_8409_enable_headset_mike_streaming
-
-                                // whats missing is no actual cs42l83 power on calls
-                                // or unmuting input
+                                cs_8409_intmike_linein_disable(codec);
 
                                 cs42l83_headset_mike_format_setup_enable(codec, 0, 1);
 
@@ -2669,46 +2515,8 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
 
                                 cs42l83_mike_enable(codec);
 
+                                cs42l83_headset_mike_pin_enable(codec);
 
-                                // and disable it all!!
-                                // this is part of cs_8409_disable_headset_mike_streaming
-                                // as usual disabling this duplicate setup
-
-                                //#9675: cs42l83_mike_disable
-                                //#9705: cs42l83_headset_mike_format_setup_disable
-
-                                //cs42l83_mike_disable(codec);
-
-                                //cs42l83_headset_mike_format_setup_disable(codec);
-
-
-                                //#9738:  cs42l83_headset_mike_format_setup_enable
-                                //#9738:  cs42l83_headset_mike_format_setup_enable
-                                //#9810: cs42l83_input_set_output_sample_rate
-                                //#9938: cs42l83_mike_setup_audio_input
-                                //#10002: cs42l83_mike_enable
-
-                                // why duplicate setup - 1st dont set stream id/pin
-                                // 2nd set stream id and pin
-                                //cs42l83_headset_mike_format_setup_enable(codec, 0, 0);
-                                //cs42l83_headset_mike_format_setup_enable(codec, 0, 1);
-
-                                //cs42l83_input_set_output_sample_rate(codec);
-
-                                //cs42l83_mike_setup_audio_input(codec);
-
-                                //cs42l83_mike_enable(codec);
-
-                                //// this doesnt make sense double read of nid 0x3c then double set??
-                                //retval = snd_hda_codec_read_check(codec, 0x3c, 0, AC_VERB_GET_PIN_WIDGET_CONTROL, 0x00000000, 0x00000020, 25649); // 0x03cf0700
-                                //retval = snd_hda_codec_read_check(codec, 0x3c, 0, AC_VERB_GET_PIN_WIDGET_CONTROL, 0x00000000, 0x00000020, 25650); // 0x03cf0700
-                                //snd_hda_codec_write(codec, 0x3c, 0, AC_VERB_SET_PIN_WIDGET_CONTROL, 0x00000020); // 0x03c70720
-                                ////       snd_hda:     60 ['AC_PINCTL_IN_EN']
-                                //snd_hda_codec_write(codec, 0x3c, 0, AC_VERB_SET_PIN_WIDGET_CONTROL, 0x00000020); // 0x03c70720
-                                ////       snd_hda:     60 ['AC_PINCTL_IN_EN']
-
-                                // is this a good position to switch the inputs??
-                                // just before enable buttons is where we switch inputs on plugin
                                 // note that this is just telling Alsa the input source has changed
                                 // - no changes to audio setup at all
                                 switch_input_src(codec);
@@ -2721,22 +2529,16 @@ static int cs_8409_boot_setup_real(struct hda_codec *codec)
 
                                 cs_8409_headset_mike_buttons_enable(codec);
 
+                                retval = cs_8409_wait_for_interrupt(codec, 1, 20);
 
-				// we get some calls to cs42l83_read_status_and_clear_interrupt/cs42l83_disambiguate_ur_from_int here
-				// clear out any stored unsol responses
-
-                                // I think we need to block here - because clearing the interrupts causes interrupts!!
-                                // this is similar to cs_8409_cs42l83_unsolicited_response where we block
-                                // before calling the perform function
-                                spec->block_unsol = 1;
-
-                                cs_8409_perform_external_device_unsolicited_responses(codec);
-
-                                spec->block_unsol = 0;
+                                if (retval)
+                                        cs_8409_external_device_unsolicited_response(codec, 1, 1);
+                                else
+                                        dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot - button press response - no interrupts\n");
 
                         }
 
-		}
+                }
                 else
                 {
                         dev_info(hda_codec_dev(codec), "cs_8409_boot_setup_real boot headphone REMOVED 6 - UNIMPLEMENTED!!\n");
@@ -3057,11 +2859,13 @@ static void cs_8409_playstop_real(struct hda_codec *codec)
         cs_8409_amps_disable_streaming(codec);
 
 
-        //snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_POWER_STATE, 0x00000003); // 0x00170503
-        hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
+        if (!spec->capturing) {
+                //snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_POWER_STATE, 0x00000003); // 0x00170503
+                hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
 
-        // weird - why set the inputs to powered off when stop playing??
-        cs_8409_inputs_power_nids_off(codec);
+                // weird - why set the inputs to powered off when stop playing??
+                cs_8409_inputs_power_nids_off(codec);
+        }
 
 
         cs_8409_perform_external_device_unsolicited_responses(codec);
@@ -3250,7 +3054,7 @@ static int cs_8409_read_status_and_clear_interrupt(struct hda_codec *codec);
 static int cs42l83_disambiguate_ur_from_int(struct hda_codec *codec);
 static void cs_8409_interrupt_action(struct hda_codec *codec, int int_response);
 
-static void cs_8409_external_device_unsolicited_response(struct hda_codec *codec)
+static void cs_8409_external_device_unsolicited_response(struct hda_codec *codec, int skipcheck, int perform)
 {
         int retval;
         int retval_int;
@@ -3259,15 +3063,17 @@ static void cs_8409_external_device_unsolicited_response(struct hda_codec *codec
         int int_masked;
         int intcnt = 0;
 
-        retval = read_gpio_status_check(codec);
+        if (!skipcheck) {
+                retval = read_gpio_status_check(codec);
 
-        if ((retval & 0x01) == 0x01)
-        {
-                mycodec_info(codec, "cs_8409_external_device_unsolicited_response - interrupt clear\n");
-                return;
+                if ((retval & 0x01) == 0x01)
+                {
+                        mycodec_info(codec, "cs_8409_external_device_unsolicited_response - interrupt clear\n");
+                        return;
+                }
+
+                mycodec_info(codec, "cs_8409_external_device_unsolicited_response - interrupt set\n");
         }
-
-        mycodec_info(codec, "cs_8409_external_device_unsolicited_response - interrupt set\n");
 
         // so retval_int is a bit shifted combination of a number of primary interrupt status registers
 
@@ -3279,39 +3085,89 @@ static void cs_8409_external_device_unsolicited_response(struct hda_codec *codec
 
         // move prints to after so not spaced by other prints
 
-        codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL interrupt 0x%08x\n",retval_int);
+        codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL interrupt 0x%08x\n",retval_int);
 
-        codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL disambig  0x%08x\n",ret_disambig);
+        codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL disambig  0x%08x\n",ret_disambig);
 
         // determine masked interrupts
 
         int_masked = (ret_disambig & retval_int);
 
-        codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL masked    0x%08x\n",int_masked);
+        codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL masked    0x%08x\n",int_masked);
 
         // determine unmasked interrupts
 
         int_response = ((~ret_disambig) & retval_int);
 
-        codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL unmasked  0x%08x\n",int_response);
+        codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL unmasked  0x%08x\n",int_response);
 
         intcnt = hweight_long(int_response);
 
-        codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL number interrupt actions %d\n", intcnt);
+        codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL number interrupt actions %d\n", intcnt);
 
 
         // do we call a mapping function here??
 
         if (int_response != 0) {
-
-                cs_8409_interrupt_action(codec, int_response);
-
+                if (perform)
+                        cs_8409_interrupt_action(codec, int_response);
         }
         else
-                codec_info(codec, "cs_8409_external_device_unsolicited_response - UNSOL NO unmasked interrupt\n");
+                codec_dbg(codec, "cs_8409_external_device_unsolicited_response - UNSOL NO unmasked interrupt\n");
 
 
         return;
+}
+
+
+static void cs_8409_check_status(struct hda_codec *codec, int msleeptim, int trycount)
+{
+        int retval = 0;
+        int loopcnt = 0;
+
+        mycodec_info(codec, "cs_8409_check_status start\n");
+
+        while (loopcnt < trycount)
+        {
+                retval = read_gpio_status_check(codec);
+
+                codec_dbg(codec, "cs_8409_check_status - status 0x%08x\n",retval);
+
+                msleep(msleeptim);
+
+                loopcnt++;
+        }
+        mycodec_info(codec, "cs_8409_check_status end\n");
+}
+
+// another new function for booting with headset plugged in
+// for some reason UNSOL responses seem disabled at the point of boot_setup_real we need this
+static int cs_8409_wait_for_interrupt(struct hda_codec *codec, int msleeptim, int trycount)
+{
+        int retval = 0;
+        int loopcnt = 0;
+
+        mycodec_info(codec, "cs_8409_wait_for_interrupt start\n");
+
+        while (loopcnt < trycount)
+        {
+                retval = read_gpio_status_check(codec);
+
+                codec_dbg(codec, "cs_8409_wait_for_interrupt - status 0x%08x\n",retval);
+
+                if ((retval & 0x01) != 0x01)
+                {
+                        mycodec_info(codec, "cs_8409_wait_for_interrupt - interrupt %d set\n",loopcnt);
+                        return 1;
+                }
+
+                msleep(msleeptim);
+
+                loopcnt++;
+        }
+        mycodec_info(codec, "cs_8409_wait_for_interrupt end\n");
+
+        return 0;
 }
 
 
@@ -3347,7 +3203,7 @@ static int cs_8409_read_status_and_clear_interrupt(struct hda_codec *codec)
 
                 retint = cs42l83_read_status_and_clear_interrupt(codec);
 
-                codec_info(codec, "cs_8409_read_status_and_clear_interrupt - UNSOL status 0x%08x\n",retint);
+                codec_dbg(codec, "cs_8409_read_status_and_clear_interrupt - UNSOL status 0x%08x\n",retint);
 
                 retval = read_gpio_status_check(codec);
 
@@ -3361,7 +3217,7 @@ static int cs_8409_read_status_and_clear_interrupt(struct hda_codec *codec)
 
                 if ((retval & 0x01) == 0x01)
                 {
-                        codec_info(codec, "cs_8409_read_status_and_clear_interrupt - interrupt %d clear\n",loopcnt);
+                        codec_dbg(codec, "cs_8409_read_status_and_clear_interrupt - interrupt %d clear\n",loopcnt);
                         break;
                 }
 
@@ -3375,7 +3231,7 @@ static int cs_8409_read_status_and_clear_interrupt(struct hda_codec *codec)
 
         }
 
-        codec_info(codec, "cs_8409_read_status_and_clear_interrupt 0x%08x end\n",retint);
+        codec_dbg(codec, "cs_8409_read_status_and_clear_interrupt 0x%08x end\n",retint);
 
         return retint;
 }
@@ -4636,7 +4492,7 @@ static void cs_8409_plugin_event_continued(struct hda_codec *codec)
 }
 
 static void cs_8409_plugin_handle_detect(struct hda_codec *codec);
-static void cs_8409_plugin_complete_detect(struct hda_codec *codec);
+static void cs_8409_plugin_complete_detect(struct hda_codec *codec, int unplug);
 
 
 static void cs_8409_headset_plugin_event(struct hda_codec *codec)
@@ -4672,7 +4528,7 @@ static void cs_8409_headset_plugin_event(struct hda_codec *codec)
 
         mycodec_info(codec, "cs_8409_headset_plugin_event pre  plugin complete_detect\n");
 
-        cs_8409_plugin_complete_detect(codec);
+        cs_8409_plugin_complete_detect(codec, 1);
 
         mycodec_info(codec, "cs_8409_headset_plugin_event post plugin complete_detect\n");
 
@@ -4711,7 +4567,7 @@ static void cs_8409_plugin_handle_detect(struct hda_codec *codec)
         mycodec_info(codec, "cs_8409_plugin_handle_detect end\n");
 }
 
-static void cs_8409_plugin_complete_detect(struct hda_codec *codec)
+static void cs_8409_plugin_complete_detect(struct hda_codec *codec, int unplug)
 {
         int retval;
         struct cs8409_apple_spec *spec = codec->spec;
@@ -4752,7 +4608,8 @@ static void cs_8409_plugin_complete_detect(struct hda_codec *codec)
                 cs42l83_enable_hs_auto_int_on(codec);
 
 
-                cs42l83_unplug_interrupt_setup(codec);
+                if (unplug)
+                        cs42l83_unplug_interrupt_setup(codec);
 
 
                 cs42l83_set_hpout_pulldown_off(codec);
@@ -5052,7 +4909,19 @@ static void cs_8409_headset_button_detect_event(struct hda_codec *codec)
 
 static void cs_8409_headset_button_event(struct hda_codec *codec, int buttons)
 {
+        int btn_state = 0;
+
         mycodec_info(codec, "cs_8409_headset_button_event  buttons 0x%08x\n", buttons);
+
+        if (buttons & BUTTON_TOGGLE_DOWN_PRESS)
+                btn_state |= SND_JACK_BTN_0;
+        if (buttons & BUTTON_UP_PRESS)
+                btn_state |= SND_JACK_BTN_1;
+        if (buttons & BUTTON_DOWN_PRESS)
+                btn_state |= SND_JACK_BTN_2;
+
+        snd_hda_jack_set_button_state(codec, CS8409_CS42L83_HP_PIN_NID, btn_state);
+        snd_hda_jack_report_sync(codec);
 }
 
 
@@ -5248,6 +5117,8 @@ static void cs_8409_unplug_handle_disconnect(struct hda_codec *codec)
 
                 // silly me - we must update this here so jack_detect_update in jack_report_sync will determine the headset has been unplugged
                 spec->jack_present = 0;
+                spec->have_buttons = 0;
+                snd_hda_jack_set_button_state(codec, CS8409_CS42L83_HP_PIN_NID, 0);
 
                 // try setting ALL jacks dirty - likely not needed
                 //snd_hda_jack_set_dirty_all(codec);

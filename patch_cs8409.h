@@ -441,6 +441,11 @@ struct cs8409_spec {
 
 	// set when capturing for plug/unplug events while capturing
 	int capturing;
+	int capturing_headset;
+	unsigned int spk_vol[2];   /* TAS5764L hardware volume L/R (0x00..0xcf) */
+	unsigned int spk_mute[2];  /* TAS5764L hardware mute L/R (0=unmuted, 1=muted) */
+	unsigned int hp_vol[2];    /* CS42L83 hardware volume L/R (0..63, 63=0dB, 0=mute) */
+	unsigned int hp_mute[2];   /* CS42L83 hardware mute L/R (0=unmuted, 1=muted) */
 
 	// changing coding - OSX sets up the format on plugin
 	// then does some minimal setup when start play
@@ -469,6 +474,8 @@ struct cs8409_spec {
 
 	int play_init;
 	int capture_init;
+	int play_init_count;
+	int capture_init_count;
 
 
 	// new item to limit times we redo unmute/play
@@ -477,6 +484,9 @@ struct cs8409_spec {
 	// some initial plays that I dont understand - so skip any setup
 	// till sometime after the first play
 	struct timespec64 first_play_time;
+	/* serialises the jack handler, pcm prepare/cleanup, and hardware volume kctls */
+	struct mutex apple_mutex;
+	struct task_struct *apple_mutex_owner;
 
 
 #endif

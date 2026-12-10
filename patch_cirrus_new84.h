@@ -181,6 +181,7 @@ static inline unsigned int cs_8409_vendor_coef_set_mask(struct hda_codec *codec,
         return retval;
 }
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
 static inline void cs_8409_vendor_enableI2Cclock(struct hda_codec *codec, unsigned int flag)
 {
 
@@ -207,12 +208,13 @@ static inline void cs_8409_vendor_enableI2Cclock(struct hda_codec *codec, unsign
 	cs_8409_vendor_coef_set(codec, 0x0, newval);
 
 }
+#endif
 
 
 // define i2cRead and i2cWrite functions
 // following Apple
-static unsigned int cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned int i2c_address,
-                                            unsigned int i2c_reg, unsigned int paged)
+static unsigned int __cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned int i2c_address,
+                                              unsigned int i2c_reg, unsigned int paged)
 {
 	// AppleHDAFunctionGroupCS8409::_i2cRead(bool, unsigned short, unsigned short, unsigned int*)
 	// note that last argument is return data
@@ -228,7 +230,11 @@ static unsigned int cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned int
 	snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0, AC_VERB_SET_PROC_STATE, 0x00000001);
 	// exit on error
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	cs8409_enable_i2c_clock(codec);
+#else
 	cs_8409_vendor_enableI2Cclock(codec, 0x1);
+#endif
 
 
 	cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
@@ -299,8 +305,10 @@ sleep2:
 	retval = cs_8409_vendor_coef_get(codec, 0x5e);
 	//if (retval == -1)
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
 	cs_8409_vendor_enableI2Cclock(codec, 0x0);
 	// exit on error
+#endif
 
         myprintk_dbg("snd_hda_intel: i2cRead 0x%04x 0x%04x:  0x%04x end",i2c_address,i2c_reg,retval);
 
@@ -311,8 +319,25 @@ sleep2:
 
 }
 
-static unsigned int cs_8409_vendor_i2cWrite(struct hda_codec *codec, unsigned int i2c_address,
-                                      unsigned int i2c_reg, unsigned int i2c_data, unsigned int paged)
+static unsigned int cs_8409_vendor_i2cRead(struct hda_codec *codec, unsigned int i2c_address,
+                                            unsigned int i2c_reg, unsigned int paged)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	struct cs8409_apple_spec *spec = codec->spec;
+	unsigned int retval;
+
+	mutex_lock(&spec->i2c_mux);
+	retval = __cs_8409_vendor_i2cRead(codec, i2c_address, i2c_reg, paged);
+	mutex_unlock(&spec->i2c_mux);
+
+	return retval;
+#else
+	return __cs_8409_vendor_i2cRead(codec, i2c_address, i2c_reg, paged);
+#endif
+}
+
+static unsigned int __cs_8409_vendor_i2cWrite(struct hda_codec *codec, unsigned int i2c_address,
+                                               unsigned int i2c_reg, unsigned int i2c_data, unsigned int paged)
 {
 	// AppleHDAFunctionGroupCS8409::_i2cWrite(bool, unsigned short, unsigned short, unsigned short)
 	unsigned int retval;
@@ -327,7 +352,11 @@ static unsigned int cs_8409_vendor_i2cWrite(struct hda_codec *codec, unsigned in
 	snd_hda_codec_write(codec, CS8409_VENDOR_NID, 0, AC_VERB_SET_PROC_STATE, 0x00000001);
 	// exit on error
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	cs8409_enable_i2c_clock(codec);
+#else
 	cs_8409_vendor_enableI2Cclock(codec, 0x1);
+#endif
 
 
 	cs_8409_vendor_coef_set(codec, 0x59, i2c_address);
@@ -394,8 +423,10 @@ sleep2:
 		}
 	}
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
 	cs_8409_vendor_enableI2Cclock(codec, 0x0);
 	// exit on error
+#endif
 
         myprintk_dbg("snd_hda_intel: i2cWrite 0x%04x 0x%04x: 0x%04x %d end",i2c_address,i2c_reg,i2c_data,paged);
 
@@ -405,6 +436,23 @@ sleep2:
 	return retval;
 }
 
+static unsigned int cs_8409_vendor_i2cWrite(struct hda_codec *codec, unsigned int i2c_address,
+                                      unsigned int i2c_reg, unsigned int i2c_data, unsigned int paged)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	struct cs8409_apple_spec *spec = codec->spec;
+	unsigned int retval;
+
+	mutex_lock(&spec->i2c_mux);
+	retval = __cs_8409_vendor_i2cWrite(codec, i2c_address, i2c_reg, i2c_data, paged);
+	mutex_unlock(&spec->i2c_mux);
+
+	return retval;
+#else
+	return __cs_8409_vendor_i2cWrite(codec, i2c_address, i2c_reg, i2c_data, paged);
+#endif
+}
+
 static unsigned int cs_8409_vendor_i2cWriteMask(struct hda_codec *codec, unsigned int i2c_address,
                                       unsigned int i2c_reg, unsigned int i2c_mask, unsigned int i2c_data, unsigned int paged)
 {
@@ -412,15 +460,24 @@ static unsigned int cs_8409_vendor_i2cWriteMask(struct hda_codec *codec, unsigne
 
         unsigned int retval;
         unsigned int mask_val;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	struct cs8409_apple_spec *spec = codec->spec;
 
-        retval = cs_8409_vendor_i2cRead(codec, i2c_address, i2c_reg, paged);
+	mutex_lock(&spec->i2c_mux);
+#endif
+
+        retval = __cs_8409_vendor_i2cRead(codec, i2c_address, i2c_reg, paged);
 
 	mask_val = (retval & ~i2c_mask);
 	mask_val |= (i2c_data & i2c_mask);
 
         myprintk_dbg("snd_hda_intel: i2cWriteMask 0x%04x 0x%04x: 0x%04x (0x%04x 0x%04x 0x%04x)  %d",i2c_address,i2c_reg,mask_val,retval,i2c_data,i2c_mask,paged);
 
-        retval = cs_8409_vendor_i2cWrite(codec, i2c_address, i2c_reg, mask_val, paged);
+        retval = __cs_8409_vendor_i2cWrite(codec, i2c_address, i2c_reg, mask_val, paged);
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+	mutex_unlock(&spec->i2c_mux);
+#endif
 
         return retval;
 }
@@ -454,7 +511,7 @@ static const struct hda_coef cs8409_init_coef[] = {
         //{2, 0x01, idx, param, retdata, 0}, write mask
 };
 
-void snd_hda_coef_item(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 retdata, int srcidx)
+static void snd_hda_coef_item(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 retdata, int srcidx)
 {
         if (write_flag == 2)
 	{
@@ -485,7 +542,7 @@ void snd_hda_coef_item(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u
 }
 
 // just create a special routine if we wish to return the actual value for the moment
-int snd_hda_coef_item_check(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 retdata, int srcidx)
+static int snd_hda_coef_item_check(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 retdata, int srcidx)
 {
         int retval = 0;
 
@@ -509,7 +566,7 @@ int snd_hda_coef_item_check(struct hda_codec *codec, u16 write_flag, hda_nid_t n
         return retval;
 }
 
-void snd_hda_coef_item_masked(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 mask, u32 retdata, u32 srcval, int srcidx)
+static void snd_hda_coef_item_masked(struct hda_codec *codec, u16 write_flag, hda_nid_t nid, u32 idx, u32 param, u32 mask, u32 retdata, u32 srcval, int srcidx)
 {
         //int retval = 0;
         if (write_flag != 2)
@@ -528,7 +585,7 @@ void snd_hda_coef_item_masked(struct hda_codec *codec, u16 write_flag, hda_nid_t
         //return retval;
 }
 
-void snd_hda_coef_sequence(struct hda_codec *codec, const struct hda_coef *seq, char *prtstr)
+static void snd_hda_coef_sequence(struct hda_codec *codec, const struct hda_coef *seq, char *prtstr)
 {
 	mycodec_info(codec, "start snd_hda_coef_sequence %s\n",prtstr);
         for (; seq->nid; seq++)
@@ -553,7 +610,7 @@ static inline unsigned int snd_hda_codec_read_check(struct hda_codec *codec, hda
 	return retval;
 }
 
-void snd_hda_double_reset(struct hda_codec *codec)
+static void snd_hda_double_reset(struct hda_codec *codec)
 {
 	mycodec_info(codec, "snd_hda_double_reset\n");
 	// still not clear if this does anything
@@ -1074,6 +1131,13 @@ static int cs_8409_boot_setup(struct hda_codec *codec)
 	int err = 0;
         struct cs8409_apple_spec *spec = codec->spec;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
+        cancel_delayed_work_sync(&spec->i2c_clk_work);
+        mutex_lock(&spec->i2c_mux);
+        spec->i2c_clck_enabled = 0;
+        mutex_unlock(&spec->i2c_mux);
+#endif
+
         // so it appears we break up the subsystem_id into 2 parts
         // a codec vendor id (16 bits) and a subvendor id (8 bits) plus an assembly id
         // so here the codec vendor is 0x106b, the subvendor id is 0x39 and the assembly id is 0x00
@@ -1116,7 +1180,7 @@ static int cs_8409_boot_setup(struct hda_codec *codec)
 	return err;
 }
 
-void cs_8409_play_setup(struct hda_codec *codec)
+static void cs_8409_play_setup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         myprintk_dbg("snd_hda_intel: cs_8409_play_setup\n");
@@ -1152,7 +1216,7 @@ void cs_8409_play_setup(struct hda_codec *codec)
 //static void cs_8409_playstop_data_ssm3(struct hda_codec *codec);
 //static void cs_8409_playstop_real_ssm3(struct hda_codec *codec);
 
-void cs_8409_play_cleanup(struct hda_codec *codec)
+static void cs_8409_play_cleanup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         myprintk_dbg("snd_hda_intel: cs_8409_play_cleanup\n");
@@ -1188,7 +1252,7 @@ void cs_8409_play_cleanup(struct hda_codec *codec)
 // NOTE - so far all systems use the same inputs for internal mike capturing - not sure if
 // there are any subsystem_id differences
 
-void cs_8409_capture_setup(struct hda_codec *codec)
+static void cs_8409_capture_setup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
@@ -1206,7 +1270,7 @@ void cs_8409_capture_setup(struct hda_codec *codec)
 }
 
 
-void cs_8409_capture_cleanup(struct hda_codec *codec)
+static void cs_8409_capture_cleanup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
@@ -1233,7 +1297,7 @@ static void cs_8409_perform_external_device_unsolicited_responses(struct hda_cod
 	struct unsol_item *unsol_entry = NULL;
 	struct unsol_item *unsol_temp = NULL;
 	if (!list_empty(&spec->unsol_list)) {
-		codec_info(codec, "cs_8409_perform_external_device_unsolicited_responses UNSOL start\n");
+		codec_dbg(codec, "cs_8409_perform_external_device_unsolicited_responses UNSOL start\n");
 		list_for_each_entry_safe(unsol_entry, unsol_temp, &spec->unsol_list, list)
 		{
 			list_del_init(&unsol_entry->list);
@@ -1242,7 +1306,7 @@ static void cs_8409_perform_external_device_unsolicited_responses(struct hda_cod
 			spec->unsol_items_prealloc_used[unsol_entry->idx] = 0;
 			memset(unsol_entry, 0, sizeof(struct unsol_item));
 		}
-		codec_info(codec, "cs_8409_perform_external_device_unsolicited_responses UNSOL end\n");
+		codec_dbg(codec, "cs_8409_perform_external_device_unsolicited_responses UNSOL end\n");
 	}
 }
 
@@ -1265,12 +1329,12 @@ static void cs_8409_cs42l83_unsolicited_response(struct hda_codec *codec, unsign
 	{
 		int itm;
 		int new_itm = -1;
-		codec_info(codec, "cs_8409_cs42l83_unsolicited_response -     UNSOL BLOCKED\n");
+		codec_dbg(codec, "cs_8409_cs42l83_unsolicited_response -     UNSOL BLOCKED\n");
 		for (itm=0; itm<10; itm++)
 			if (spec->unsol_items_prealloc_used[itm] == 0) { new_itm = itm; break; }
 		if (new_itm < 0)
 		{
-			codec_info(codec, "cs_8409_cs42l83_unsolicited_response - IGNORING UNSOL RESPONSE!!\n");
+			codec_dbg(codec, "cs_8409_cs42l83_unsolicited_response - IGNORING UNSOL RESPONSE!!\n");
 			return;
 		}
 		spec->unsol_items_prealloc_used[new_itm] = 1;
@@ -1278,11 +1342,11 @@ static void cs_8409_cs42l83_unsolicited_response(struct hda_codec *codec, unsign
                 spec->unsol_items_prealloc[new_itm].res = res;
                 spec->unsol_items_prealloc[new_itm].idx = new_itm;
 		list_add_tail(&(spec->unsol_items_prealloc[new_itm].list), &spec->unsol_list);
-		codec_info(codec, "cs_8409_cs42l83_unsolicited_response - UNSOL response stored\n");
+		codec_dbg(codec, "cs_8409_cs42l83_unsolicited_response - UNSOL response stored\n");
 		return;
         }
         else
-		codec_info(codec, "cs_8409_cs42l83_unsolicited_response - NOT UNSOL BLOCKED\n");
+		codec_dbg(codec, "cs_8409_cs42l83_unsolicited_response - NOT UNSOL BLOCKED\n");
 
         // so it appears we need to block unsol responses while doing unsol responses
 	// this is probably not the way to do this but still havent figured out how to use locking properly
@@ -1320,7 +1384,7 @@ static void cs_8409_cs42l83_unsolicited_response_finalize(struct hda_codec *code
 
 		// note the data version will only play thro the headphones for a single time
 		//cs_8409_external_device_unsolicited_response_data(codec, res);
-		cs_8409_external_device_unsolicited_response(codec);
+		cs_8409_external_device_unsolicited_response(codec, 0, 1);
 	}
 }
 
@@ -1336,7 +1400,7 @@ static void cs_8409_headset_mike_setup_nouse(struct hda_codec *codec)
 }
 
 
-void cs_8409_headplay_setup(struct hda_codec *codec)
+static void cs_8409_headplay_setup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3900) {
@@ -1376,7 +1440,7 @@ void cs_8409_headplay_setup(struct hda_codec *codec)
 }
 
 
-void cs_8409_headplay_cleanup(struct hda_codec *codec)
+static void cs_8409_headplay_cleanup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3900) {
@@ -1420,7 +1484,7 @@ void cs_8409_headplay_cleanup(struct hda_codec *codec)
 // NOTE - so far all systems use the same chip (cs42l83) for headset mike capturing - not sure if
 // there are any subsystem_id differences
 
-void cs_8409_headcapture_setup(struct hda_codec *codec)
+static void cs_8409_headcapture_setup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
@@ -1446,7 +1510,7 @@ void cs_8409_headcapture_setup(struct hda_codec *codec)
 }
 
 
-void cs_8409_headcapture_cleanup(struct hda_codec *codec)
+static void cs_8409_headcapture_cleanup(struct hda_codec *codec)
 {
         struct cs8409_apple_spec *spec = codec->spec;
         if (codec->core.subsystem_id == 0x106b3300 || codec->core.subsystem_id == 0x106b3600 || codec->core.subsystem_id == 0x106b3900
@@ -1487,7 +1551,8 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 		struct timespec curtim;
 		getnstimeofday(&curtim);
 #endif
-		myprintk("snd_hda_intel: command cs_8409_pcm_playback_pre_prepare_hook HOOK PREPARE init %d last %lld cur %lld",spec->play_init,spec->last_play_time.tv_sec,curtim.tv_sec);
+		spec->play_init_count++;
+		myprintk("snd_hda_intel: command cs_8409_pcm_playback_pre_prepare_hook HOOK PREPARE init %d %d last %lld cur %lld",spec->play_init,spec->play_init_count,spec->last_play_time.tv_sec,curtim.tv_sec);
 		if (1) {
 			struct hda_cvt_setup_apple *p = NULL;
 			//int power_chk = 0;
@@ -1511,7 +1576,9 @@ static void cs_8409_pcm_playback_pre_prepare_hook(struct hda_pcm_stream *hinfo, 
 
 			hda_check_power_state(codec, 0x1a, 1);
 			hda_check_power_state(codec, 0x3c, 1);
+		}
 
+		if (spec->play_init_count == 1) {
 			// for the moment have junky test here
 			if (spec->jack_present)
 			{
@@ -1607,6 +1674,7 @@ static void cs_8409_playback_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_c
 	if (action == HDA_GEN_PCM_ACT_OPEN) {
 		//struct hda_cvt_setup_apple *p = NULL;
 		myprintk("snd_hda_intel: command cs_8409_playback_pcm_hook open");
+		spec->play_init_count = 0;
 
 		myprintk("snd_hda_intel: command cs_8409_playback_pcm_hook open end");
 	} else if (action == HDA_GEN_PCM_ACT_PREPARE) {
@@ -1627,7 +1695,7 @@ static void cs_8409_playback_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_c
 		spec->block_unsol = 0;
 		if (!list_empty(&spec->unsol_list))
 		{
-			codec_info(codec, "cs_8409_playback_pcm_hook - performing UNSOL responses\n");
+			codec_dbg(codec, "cs_8409_playback_pcm_hook - performing UNSOL responses\n");
 			cs_8409_perform_external_device_unsolicited_responses(codec);
 		}
 		spec->playing = 1;
@@ -1655,9 +1723,10 @@ static void cs_8409_playback_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_c
 		spec->block_unsol = 0;
 		if (!list_empty(&spec->unsol_list))
 		{
-			codec_info(codec, "cs_8409_playback_pcm_hook - performing UNSOL responses\n");
+			codec_dbg(codec, "cs_8409_playback_pcm_hook - performing UNSOL responses\n");
 			cs_8409_perform_external_device_unsolicited_responses(codec);
 		}
+		spec->play_init_count = 0;
 		// not sure of this position yet
 		spec->playing = 0;
         	power_chk = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_POWER_STATE, 0);
@@ -1678,32 +1747,20 @@ static void cs_8409_pcm_capture_pre_prepare_hook(struct hda_pcm_stream *hinfo, s
 	struct cs8409_apple_spec *spec = codec->spec;
 
 	if (action == HDA_GEN_PCM_ACT_PREPARE) {
-		myprintk("snd_hda_intel: command cs_8409_pcm_capture_pre_prepare_hook HOOK PREPARE init %d",spec->capture_init);
+		hda_nid_t nid = cs_8409_get_active_capture_nid(codec, hinfo);
 
-		// so the first action for internal mike recording (via Quicktime)
-		// is a headphone sense
-		// followed by amp setup for playing - is this just a feature of Quicktime??
-		// maybe Quicktime just auto sets up play just in case
-		// we dont seem to have a headphone sense if we have already plugged in the headset
-		// not that we can do anything - except abort if no headset plugged in??
-
-		//if (hinfo->nid == 0x22)
-		//{
-		//	int retval;
-		//	retval = cs42l83_headphone_sense(codec);
-		//}
-
+		spec->capture_init_count++;
+		myprintk("snd_hda_intel: command cs_8409_pcm_capture_pre_prepare_hook HOOK PREPARE init %d %d",spec->capture_init,spec->capture_init_count);
 
 		// I think this is the same for intmike or headset mike
 		//cs_8409_setup_stream_format(codec, hinfo->nid, stream_tag, format);
-		cs_8409_store_stream_format(codec, hinfo->nid, stream_tag, format);
+		cs_8409_store_stream_format(codec, nid, stream_tag, format);
 
-
-		// for the moment have junky test here
-		if (spec->jack_present) {
-			spec->block_unsol = 1;
-			if (spec->have_mike)
-			{
+		if (spec->capture_init_count == 1) {
+			// for the moment have junky test here
+			if (spec->jack_present && spec->have_mike) {
+				spec->block_unsol = 1;
+				spec->capturing_headset = 1;
 				// so it seems if we have a headset mike we always enable the
 				// headphones even if just capturing
 				if (spec->headset_play_format_setup_needed)
@@ -1717,19 +1774,17 @@ static void cs_8409_pcm_capture_pre_prepare_hook(struct hda_pcm_stream *hinfo, s
 					spec->headset_capture_format_setup_needed = 0;
 				}
 			}
-			// I think this is impossible - this would say we tried to capture
-			// using a headset without mike
-			// NOTE - still not fixed linein/lineout working - this may need
-			// changing here
+			else {
+				spec->capturing_headset = 0;
+				cs_8409_capture_setup(codec);
+			}
+			myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook setup capture called");
+
+			spec->capturing = 0;
+
+
+			spec->capture_init = 1;
 		}
-		else
-			cs_8409_capture_setup(codec);
-		myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook setup capture called");
-
-		spec->capturing = 0;
-
-
-		spec->capture_init = 1;
 	}
 }
 
@@ -1777,6 +1832,7 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 	if (action == HDA_GEN_PCM_ACT_OPEN) {
 		//struct hda_cvt_setup_apple *p = NULL;
 		myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook open");
+		spec->capture_init_count = 0;
 
 		myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook open end");
 	} else if (action == HDA_GEN_PCM_ACT_PREPARE) {
@@ -1787,7 +1843,7 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 		spec->block_unsol = 0;
 		if (!list_empty(&spec->unsol_list))
 		{
-			codec_info(codec, "cs_8409_capture_pcm_hook - performing UNSOL responses\n");
+			codec_dbg(codec, "cs_8409_capture_pcm_hook - performing UNSOL responses\n");
 			cs_8409_perform_external_device_unsolicited_responses(codec);
 		}
 		spec->capturing = 1;
@@ -1800,7 +1856,7 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 		myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook power check 0x01 3 %d", power_chk);
 		myprintk("snd_hda_intel: command cs_8409_capture_pcm_hook jack_present %d\n",spec->jack_present);
 		// for the moment have junky test here
-		if (spec->jack_present)
+		if (spec->capturing_headset)
 		{
 			// for the moment I think this works for both MB 14,1 and 14,3 - same hda and headphone chip
 			// note that so far only the headphone chip seems to generate unsol responses usually
@@ -1818,6 +1874,7 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 					spec->headset_play_format_setup_needed = 1;
 				}
 			}
+			spec->capturing_headset = 0;
 		}
                 else
 		        cs_8409_capture_cleanup(codec);
@@ -1825,9 +1882,10 @@ static void cs_8409_capture_pcm_hook(struct hda_pcm_stream *hinfo, struct hda_co
 		spec->block_unsol = 0;
 		if (!list_empty(&spec->unsol_list))
 		{
-			codec_info(codec, "cs_8409_capture_pcm_hook - performing UNSOL responses\n");
+			codec_dbg(codec, "cs_8409_capture_pcm_hook - performing UNSOL responses\n");
 			cs_8409_perform_external_device_unsolicited_responses(codec);
 		}
+		spec->capture_init_count = 0;
 		// not sure of this position yet
 		spec->capturing = 0;
 		power_chk = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_POWER_STATE, 0);

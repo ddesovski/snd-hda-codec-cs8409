@@ -1453,14 +1453,14 @@ static int patch_cs8409(struct hda_codec *codec)
 	if (!cs8409_alloc_spec(codec))
 		return -ENOMEM;
 
-	printk("snd_hda_intel: Primary patch_cs8409\n");
+	codec_dbg(codec, "patch_cs8409: probing CS8409 fixup table\n");
 
 	snd_hda_pick_fixup(codec, cs8409_models, cs8409_fixup_tbl, cs8409_fixups);
 
 	// this seems the easiest way to separate and jump into the code for handling Apple machines using the 8409
 	// note now freeing the just allocated spec - this undos the delayed work as not using mutex yet
 	if (codec->fixup_id == HDA_FIXUP_ID_NOT_SET) {
-		printk("snd_hda_intel: Primary patch_cs8409 NOT FOUND trying APPLE\n");
+		codec_dbg(codec, "patch_cs8409: no CS8409 fixup match, using Apple codec support\n");
 		cs8409_free(codec);
 		err = patch_cs8409_apple(codec);
 		return err;
@@ -1501,3 +1501,7 @@ module_hda_codec_driver(cs8409_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Cirrus Logic HDA bridge");
+#ifndef CS8409_DRV_VERSION
+#define CS8409_DRV_VERSION "unknown"
+#endif
+MODULE_VERSION(CS8409_DRV_VERSION);

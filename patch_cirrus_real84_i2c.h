@@ -1161,10 +1161,18 @@ static void cs42l83_setup_audio_output(struct hda_codec *codec)
         cs_8409_vendor_i2cRead(codec, 0x90, 0x2001, 1); // snd_hda
         cs_8409_vendor_i2cWrite(codec, 0x90, 0x2001, 0x000d, 1); // snd_hda
 
-        cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a04, 0x0000, 1); // snd_hda
-        cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a07, 0x0020, 1); // snd_hda
-        cs_8409_vendor_i2cWrite(codec, 0x90, 0x2301, 0x0000, 1); // snd_hda
-        cs_8409_vendor_i2cWrite(codec, 0x90, 0x2303, 0x0000, 1); // snd_hda
+        {
+                struct cs8409_apple_spec *spec = codec->spec;
+                unsigned int vol_l = (spec->hp_mute[0] || spec->hp_vol[0] == 0) ?
+                                     0x3f : (63 - spec->hp_vol[0]);
+                unsigned int vol_r = (spec->hp_mute[1] || spec->hp_vol[1] == 0) ?
+                                     0x3f : (63 - spec->hp_vol[1]);
+
+                cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a04, 0x0000, 1); // snd_hda
+                cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a07, 0x0020, 1); // snd_hda
+                cs_8409_vendor_i2cWrite(codec, 0x90, 0x2301, vol_l, 1); // snd_hda
+                cs_8409_vendor_i2cWrite(codec, 0x90, 0x2303, vol_r, 1); // snd_hda
+        }
         cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a02, 0x0002, 1); // snd_hda
         cs_8409_vendor_i2cWrite(codec, 0x90, 0x2a05, 0x0002, 1); // snd_hda
 

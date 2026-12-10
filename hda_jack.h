@@ -9,6 +9,7 @@
 #define __SOUND_HDA_JACK_H
 
 #include <linux/err.h>
+#include <linux/version.h>
 #include <sound/jack.h>
 
 struct auto_pin_cfg;
@@ -44,6 +45,9 @@ struct hda_jack_tbl {
 	int type;
 	int button_state;
 	struct snd_jack *jack;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	struct hda_jack_tbl *next;
+#endif
 };
 
 struct hda_jack_keymap {
